@@ -250,6 +250,11 @@ function verQuincena(force = false) {
     if (resultEl) {
         resultEl.innerHTML = "";
     }
+    var breakdownEl = document.getElementById("payslip-breakdown");
+    if (breakdownEl) {
+        breakdownEl.innerHTML = "";
+        breakdownEl.hidden = true;
+    }
 
     document.getElementById("compensatorio").hidden = false;
     var calcBtn = document.getElementById("calculate-button");
@@ -317,11 +322,31 @@ function classifyHour(hourDatelist) {
 }
 
 
+const HOUR_CATEGORY_LABELS = {
+    'recargo_nocturno': 'Recargo nocturno',
+    'extra_diurna': 'Hora extra diurna',
+    'extra_nocturna': 'Hora extra nocturna',
+    'dominical_diurna': 'Dominical / festivo diurno',
+    'extra_dominical_diurna': 'Extra dominical / festivo diurno',
+    'dominical_nocturna': 'Dominical / festivo nocturno',
+    'extra_dominical_nocturna': 'Extra dominical / festivo nocturno'
+};
+
 function calcularHorasQuincena(salaryMonth) {
     var sumTotalTipoHora = {
         'ordinaria': 0,
         'extra_diurna': 0,
         'recargo_nocturno': 0,
+        'extra_nocturna': 0,
+        'dominical_diurna': 0,
+        'extra_dominical_diurna': 0,
+        'dominical_nocturna': 0,
+        'extra_dominical_nocturna': 0
+    };
+
+    var pagoPorTipoHora = {
+        'recargo_nocturno': 0,
+        'extra_diurna': 0,
         'extra_nocturna': 0,
         'dominical_diurna': 0,
         'extra_dominical_diurna': 0,
@@ -354,14 +379,95 @@ function calcularHorasQuincena(salaryMonth) {
                 var hourDate = hourDateList[key];
                 var factor = getCostHours(hourDate)[value];
                 var hourRate = salaryMonth / getHorasMensuales(hourDate);
+                var amount = hourRate * factor;
                 sumCostHoursTotal[value] += factor;
-                pagoHoras += hourRate * factor;
+                pagoPorTipoHora[value] += amount;
+                pagoHoras += amount;
             }
         }
     }
 
     var totalHorasDominicales = sumTotalTipoHora['dominical_diurna'] + sumTotalTipoHora['dominical_nocturna'];
-    return { sumTotalTipoHora, pagoHoras, totalHorasDominicales };
+    return { sumTotalTipoHora, pagoPorTipoHora, pagoHoras, totalHorasDominicales };
+}
+
+function renderPayslipBreakdown(data) {
+    var container = document.getElementById("payslip-breakdown");
+    if (!container) {
+        return;
+    }
+
+    var rows = [];
+    rows.push("<tr class='section-row'><td colspan='3'>Devengado</td></tr>");
+    rows.push(
+        "<tr><td>Salario básico quincenal</td><td class='num'>" +
+        data.diasQuincena + " días</td><td class='num'>" +
+        formatCOP(data.pagoDias) + "</td></tr>"
+    );
+
+    for (const [key, label] of Object.entries(HOUR_CATEGORY_LABELS)) {
+        var count = data.sumTotalTipoHora[key];
+        if (count > 0) {
+            rows.push(
+                "<tr><td>" + label + "</td><td class='num'>" +
+                count + " h</td><td class='num'>" +
+                formatCOP(data.pagoPorTipoHora[key]) + "</td></tr>"
+            );
+        }
+    }
+
+    if (data.compensatorio > 0) {
+        rows.push(
+            "<tr class='deduction-row'><td>Ajuste horas con compensatorio</td><td class='num'>-" +
+            data.compensatorio + " h</td><td class='num'>-" +
+            formatCOP(data.valorHorasCompensatorio) + "</td></tr>"
+        );
+    }
+
+    if (data.pagoDiasTransporte > 0) {
+        rows.push(
+            "<tr><td>Auxilio de transporte</td><td class='num'>" +
+            data.diasQuincena + " días</td><td class='num'>" +
+            formatCOP(data.pagoDiasTransporte) + "</td></tr>"
+        );
+    }
+
+    rows.push(
+        "<tr class='subtotal-row'><td colspan='2'>Total devengado (Bruto)</td><td class='num'>" +
+        formatCOP(data.totalDevengado) + "</td></tr>"
+    );
+
+    rows.push("<tr class='section-row'><td colspan='3'>Deducciones (sobre base salarial de " + formatCOP(data.baseSalarial) + ")</td></tr>");
+    rows.push(
+        "<tr class='deduction-row'><td>Salud</td><td class='num'>4%</td><td class='num'>-" +
+        formatCOP(data.salud) + "</td></tr>"
+    );
+    rows.push(
+        "<tr class='deduction-row'><td>Pensión</td><td class='num'>4%</td><td class='num'>-" +
+        formatCOP(data.pension) + "</td></tr>"
+    );
+    rows.push(
+        "<tr class='subtotal-row deduction-row'><td colspan='2'>Total deducciones</td><td class='num'>-" +
+        formatCOP(data.totalDeducciones) + "</td></tr>"
+    );
+
+    rows.push(
+        "<tr class='net-row'><td colspan='2'>Neto a pagar estimado</td><td class='num'>" +
+        formatCOP(data.salarioTotal) + "</td></tr>"
+    );
+
+    var metaHtml =
+        "<p class='payslip-meta'>Horas ordinarias diurnas registradas: <strong>" +
+        data.sumTotalTipoHora['ordinaria'] + " h</strong> · Valor hora ordinaria: <strong>" +
+        formatCOP(data.salaryHour) + "</strong> (divisor: " + data.horasMensuales + " h/mes)</p>";
+
+    container.innerHTML =
+        metaHtml +
+        "<table class='payslip-table'>" +
+        "<thead><tr><th>Concepto</th><th class='num'>Cantidad</th><th class='num'>Valor</th></tr></thead>" +
+        "<tbody>" + rows.join("") + "</tbody>" +
+        "</table>";
+    container.hidden = false;
 }
 
 
@@ -371,14 +477,15 @@ function calcularSalario() {
     var parsedAuxilio = parseFloat(document.getElementById("auxilioTransporte").value);
     var auxilioTransporteMonth = Number.isNaN(parsedAuxilio) || parsedAuxilio < 0 ? 0 : parsedAuxilio;
 
-    var { pagoHoras, totalHorasDominicales } = calcularHorasQuincena(salaryMonth);
+    var { sumTotalTipoHora, pagoPorTipoHora, pagoHoras, totalHorasDominicales } = calcularHorasQuincena(salaryMonth);
 
     var referenceDate = quincena.length > 0 ? quincena[0] : new Date();
     var diasQuincena = quincena.length > 0 ? getDiasQuincena(referenceDate) : 0;
+    var horasMensuales = getHorasMensuales(referenceDate);
 
     var auxilioTransporteDia = auxilioTransporteMonth / 30;
     var salaryDay = salaryMonth / 30;
-    var salaryHour = salaryMonth / getHorasMensuales(referenceDate);
+    var salaryHour = salaryMonth / horasMensuales;
 
     var pagoDias = salaryDay * diasQuincena;
     var pagoDiasTransporte = auxilioTransporteDia * diasQuincena;
@@ -387,11 +494,20 @@ function calcularSalario() {
     var compensatorio = Number.isNaN(parsedCompensatorio) ? 0 : parsedCompensatorio;
 
     if (!validarCompensatorio(compensatorio, totalHorasDominicales)) {
+        var breakdownEl = document.getElementById("payslip-breakdown");
+        if (breakdownEl) {
+            breakdownEl.hidden = true;
+        }
         return [totalHorasDominicales, ""];
     }
 
     var valorHorasCompensatorio = compensatorio * salaryHour;
-    var salarioTotal = (pagoHoras + pagoDias - valorHorasCompensatorio) * 0.92 + pagoDiasTransporte;
+    var baseSalarial = pagoHoras + pagoDias - valorHorasCompensatorio;
+    var totalDevengado = baseSalarial + pagoDiasTransporte;
+    var salud = baseSalarial * 0.04;
+    var pension = baseSalarial * 0.04;
+    var totalDeducciones = salud + pension;
+    var salarioTotal = baseSalarial - totalDeducciones + pagoDiasTransporte;
 
     var formattedTotal = Number.isNaN(salarioTotal) ? formatCOP(0) : formatCOP(salarioTotal);
     var message = "Su salario será de aproximadamente " + formattedTotal;
@@ -403,6 +519,24 @@ function calcularSalario() {
 
     document.getElementById("result").innerHTML =
         "Su salario será de aproximadamente <strong>" + formattedTotal + "</strong>." + auxilioNote;
+
+    renderPayslipBreakdown({
+        sumTotalTipoHora,
+        pagoPorTipoHora,
+        diasQuincena,
+        horasMensuales,
+        salaryHour,
+        pagoDias,
+        pagoDiasTransporte,
+        compensatorio,
+        valorHorasCompensatorio,
+        baseSalarial,
+        totalDevengado,
+        salud,
+        pension,
+        totalDeducciones,
+        salarioTotal
+    });
 
     return [totalHorasDominicales, message];
 }
