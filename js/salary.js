@@ -154,73 +154,119 @@ function esDomingo(date) {
 }
 
 
-var quincena = [];
+const SMMLV_2026 = 1750905;
 
-function verQuincena() {
+var quincena = [];
+var lastRenderedStartDate = null;
+
+// En nómina colombiana el mes comercial es de 30 días (15 días por quincena completa)
+function getDiasQuincena(startDateObj) {
+    const day = startDateObj.getDate();
+    if (day <= 15) {
+        return 15 - day + 1;
+    }
+    return Math.max(1, 30 - day + 1);
+}
+
+function formatCOP(amount) {
+    return new Intl.NumberFormat('es-CO', {
+        style: 'currency',
+        currency: 'COP',
+        maximumFractionDigits: 0
+    }).format(Math.round(amount));
+}
+
+function verQuincena(force = false) {
+    var startDate = document.getElementById("startDate").value;
+    if (!startDate) {
+        return;
+    }
+    if (!force && startDate === lastRenderedStartDate) {
+        return;
+    }
+    lastRenderedStartDate = startDate;
+
     quincena = [];
     document.getElementById("form-days").innerHTML = "";
-    var startDate = document.getElementById("startDate").value;
 
-    var year = parseInt(startDate.slice(0, 4));
-    var month = parseInt(startDate.slice(5, 7) -1);
-    var day = parseInt(startDate.slice(8, 10));
+    var parsedStart = convertInputDate(startDate);
+    var year = parsedStart.getFullYear();
+    var month = parsedStart.getMonth();
+    var day = parsedStart.getDate();
 
     if (day <= 15) {
-        for (i=0; i<16; i++) {
+        for (let i = 0; i < 16; i++) {
             var newDate = new Date(year, month, day + i);
             var newDay = newDate.getDate();
-    
-            if (newDay <= 15) {
-                quincena[i] = newDate;
+
+            if (newDay <= 15 && newDate.getMonth() === month) {
+                quincena.push(newDate);
             }
         }
-        }
-    else {
-        for (i=0; i<16; i++) {
-        var newDate = new Date(year, month, day + i);
-        var newMonth = newDate.getMonth();
-
-        if (newMonth == month) {
-            quincena[i] = newDate;
-        }
     }
+    else {
+        for (let i = 0; i < 16; i++) {
+            var newDate = new Date(year, month, day + i);
+            var newMonth = newDate.getMonth();
+
+            if (newMonth === month) {
+                quincena.push(newDate);
+            }
+        }
     }
 
     document.getElementById("explanation").hidden = false;
 
-    document.getElementById("title-container").innerHTML = "<h3>Día</h3>"+ 
-                                                        "<h3>Hora comienzo</h3>"+
-                                                        "<h3>Horas trabajadas</h3>"
+    var titleContainer = document.getElementById("title-container");
+    titleContainer.innerHTML = "<h3>Día</h3>" +
+        "<h3>Hora comienzo</h3>" +
+        "<h3>Horas trabajadas</h3>";
+    titleContainer.hidden = false;
 
-
+    var formDaysHtml = "";
     for (let i = 0; i < quincena.length; i++) {
         var finalDate = convertDate(quincena[i]);
         var defaultHours = getHorasOrdinariasDia(quincena[i]);
         var dateId = "date" + i;
         var startHourId = "startHour" + i;
         var numHoursId = "numHours" + i;
-        document.getElementById("form-days").innerHTML += 
-        "<label hidden><strong>Día</strong></label><input class='form-input-date' type='date' value=" + finalDate + " id=" + dateId + " readonly>" + 
-        "<label hidden><strong>Hora comienzo</strong></label><input class='form-input-startHour' type='number' value=6 min='0' max='23' id=" + startHourId + ">" +
-        "<label hidden><strong>Horas trabajadas</strong></label><input class='form-input-numHours' type='number' value=" + defaultHours + " min='0' max='12' step='1' id=" + numHoursId + ">";
+        formDaysHtml +=
+            "<label hidden for='" + dateId + "'><strong>Día</strong></label><input class='form-input-date' type='date' value='" + finalDate + "' id='" + dateId + "' readonly>" +
+            "<label hidden for='" + startHourId + "'><strong>Hora comienzo</strong></label><input class='form-input-startHour' type='number' value='6' min='0' max='23' id='" + startHourId + "'>" +
+            "<label hidden for='" + numHoursId + "'><strong>Horas trabajadas</strong></label><input class='form-input-numHours' type='number' value='" + defaultHours + "' min='0' max='12' step='1' id='" + numHoursId + "'>";
+    }
+    document.getElementById("form-days").innerHTML = formDaysHtml;
+
+    var compensatorioInput = document.getElementById("compensatorioValue");
+    if (compensatorioInput) {
+        compensatorioInput.value = "0";
+    }
+    var compensatorioError = document.getElementById("compensatorio-error");
+    if (compensatorioError) {
+        compensatorioError.textContent = "";
+        compensatorioError.hidden = true;
+    }
+    var resultEl = document.getElementById("result");
+    if (resultEl) {
+        resultEl.innerHTML = "";
     }
 
     document.getElementById("compensatorio").hidden = false;
-    document.getElementById("calculate-button").hidden = false;
-
+    var calcBtn = document.getElementById("calculate-button");
+    calcBtn.hidden = false;
+    calcBtn.disabled = false;
 }
 
 // crea un objeto con la lista de las houras, empezando con 0
 function listHours(startHourDate, numHours) {
-    var listHours = {}
+    var listHours = {};
     var year = startHourDate.getFullYear();
     var month = startHourDate.getMonth();
     var day = startHourDate.getDate();
     var hour = startHourDate.getHours();
 
-    for (let i=0; i<numHours; i++) {
-        var hours = new Date(year, month, day, hour+i);
-
+    for (let i = 0; i < numHours; i++) {
+        var hours = new Date(year, month, day, hour + i);
         listHours[i] = hours;
     }
 
@@ -271,7 +317,7 @@ function classifyHour(hourDatelist) {
 }
 
 
-function calcularSalario() {
+function calcularHorasQuincena(salaryMonth) {
     var sumTotalTipoHora = {
         'ordinaria': 0,
         'extra_diurna': 0,
@@ -287,25 +333,17 @@ function calcularSalario() {
         sumCostHoursTotal[key] = 0.0;
     }
 
-    var salaryMonth = parseFloat(document.getElementById("salaryMonth").value);
-    var auxilioTransporteMonth = parseFloat(document.getElementById("auxilioTransporte").value);
-
     var pagoHoras = 0;
 
     for (let i = 0; i < quincena.length; i++) {
-        var startHourId = "startHour" + i;
-        var dateId = "date" + i;
-        var numHoursId = "numHours" + i;
+        var startDate = document.getElementById("date" + i).value;
+        var parsedStartHour = parseInt(document.getElementById("startHour" + i).value, 10);
+        var startHour = Number.isNaN(parsedStartHour) ? 6 : Math.min(23, Math.max(0, parsedStartHour));
+        var parsedNumHours = parseInt(document.getElementById("numHours" + i).value, 10);
+        var numHours = Number.isNaN(parsedNumHours) ? 0 : Math.max(0, parsedNumHours);
 
-        var startDate = document.getElementById(dateId).value;
-        var startHour = parseInt(document.getElementById(startHourId).value);
-        var numHours = parseInt(document.getElementById(numHoursId).value);
-
-        var year = startDate.slice(0, 4);
-        var month = startDate.slice(5, 7) - 1;
-        var day = startDate.slice(8, 10);
-
-        var start = new Date(year, month, day, startHour);
+        var parsedDate = convertInputDate(startDate);
+        var start = new Date(parsedDate.getFullYear(), parsedDate.getMonth(), parsedDate.getDate(), startHour);
 
         var hourDateList = listHours(start, numHours);
         var classifiedHour = classifyHour(hourDateList);
@@ -320,60 +358,97 @@ function calcularSalario() {
                 pagoHoras += hourRate * factor;
             }
         }
-
     }
 
     var totalHorasDominicales = sumTotalTipoHora['dominical_diurna'] + sumTotalTipoHora['dominical_nocturna'];
+    return { sumTotalTipoHora, pagoHoras, totalHorasDominicales };
+}
 
-    // var auxilioTransporteQuincena = auxilioTransporteMonth / 2;
-    var auxilioTransporteDia = auxilioTransporteMonth / 30;
-    // var auxilioTransporteHora = auxilioTransporteMonth / 240;
+
+function calcularSalario() {
+    var parsedSalary = parseFloat(document.getElementById("salaryMonth").value);
+    var salaryMonth = Number.isNaN(parsedSalary) || parsedSalary < 0 ? 0 : parsedSalary;
+    var parsedAuxilio = parseFloat(document.getElementById("auxilioTransporte").value);
+    var auxilioTransporteMonth = Number.isNaN(parsedAuxilio) || parsedAuxilio < 0 ? 0 : parsedAuxilio;
+
+    var { pagoHoras, totalHorasDominicales } = calcularHorasQuincena(salaryMonth);
 
     var referenceDate = quincena.length > 0 ? quincena[0] : new Date();
+    var diasQuincena = quincena.length > 0 ? getDiasQuincena(referenceDate) : 0;
+
+    var auxilioTransporteDia = auxilioTransporteMonth / 30;
     var salaryDay = salaryMonth / 30;
     var salaryHour = salaryMonth / getHorasMensuales(referenceDate);
 
-    // var salud = salaryQuincena * 0.04;
-    // var pension = salaryQuincena * 0.04;
-    // var saludPension = salud + pension;
+    var pagoDias = salaryDay * diasQuincena;
+    var pagoDiasTransporte = auxilioTransporteDia * diasQuincena;
 
-    var pagoDias = salaryDay * quincena.length;
-    var pagoDiasTransporte = auxilioTransporteDia * quincena.length;
+    var parsedCompensatorio = parseFloat(document.getElementById("compensatorioValue").value);
+    var compensatorio = Number.isNaN(parsedCompensatorio) ? 0 : parsedCompensatorio;
 
-    var compensatorio = document.getElementById("compensatorioValue").value;
+    if (!validarCompensatorio(compensatorio, totalHorasDominicales)) {
+        return [totalHorasDominicales, ""];
+    }
+
     var valorHorasCompensatorio = compensatorio * salaryHour;
-
     var salarioTotal = (pagoHoras + pagoDias - valorHorasCompensatorio) * 0.92 + pagoDiasTransporte;
 
-    var message = "Su salario será de aproximadamente " + salarioTotal.toFixed(0);
+    var formattedTotal = Number.isNaN(salarioTotal) ? formatCOP(0) : formatCOP(salarioTotal);
+    var message = "Su salario será de aproximadamente " + formattedTotal;
 
-    if (isNaN(salarioTotal) == true) {
-       document.getElementById("result").innerHTML = "Su salario será de aproximadamente " + "<strong>0</strong>.";
+    var auxilioNote = "";
+    if (auxilioTransporteMonth > 0 && salaryMonth > 2 * SMMLV_2026) {
+        auxilioNote = "<br><small>Nota: El auxilio de transporte legal solo aplica para salarios hasta 2 SMMLV.</small>";
     }
-    else {
-       document.getElementById("result").innerHTML = "Su salario será de aproximadamente <strong>" + salarioTotal.toFixed(0) + "</strong>.";
-    }
+
+    document.getElementById("result").innerHTML =
+        "Su salario será de aproximadamente <strong>" + formattedTotal + "</strong>." + auxilioNote;
 
     return [totalHorasDominicales, message];
+}
 
+function validarCompensatorio(compensatorio, totalHorasDominicales) {
+    var errorEl = document.getElementById("compensatorio-error");
+    var calcBtn = document.getElementById("calculate-button");
+
+    if (compensatorio < 0) {
+        if (errorEl) {
+            errorEl.textContent = "El número de horas con compensatorio no puede ser negativo.";
+            errorEl.hidden = false;
+        }
+        if (calcBtn) {
+            calcBtn.disabled = true;
+        }
+        return false;
+    }
+
+    if (compensatorio > totalHorasDominicales) {
+        if (errorEl) {
+            errorEl.textContent = "El número de horas con compensatorio (" + compensatorio + ") no debe ser mayor al número de horas dominicales/festivas (" + totalHorasDominicales + ").";
+            errorEl.hidden = false;
+        }
+        if (calcBtn) {
+            calcBtn.disabled = true;
+        }
+        return false;
+    }
+
+    if (errorEl) {
+        errorEl.textContent = "";
+        errorEl.hidden = true;
+    }
+    if (calcBtn) {
+        calcBtn.disabled = false;
+    }
+    return true;
 }
 
 function verificarCompensatorio() {
-    let calculoSalario = calcularSalario();
-    let compensatorio = document.getElementById("compensatorioValue").value;
+    var parsedSalary = parseFloat(document.getElementById("salaryMonth").value);
+    var salaryMonth = Number.isNaN(parsedSalary) || parsedSalary < 0 ? 0 : parsedSalary;
+    var { totalHorasDominicales } = calcularHorasQuincena(salaryMonth);
+    var parsedCompensatorio = parseFloat(document.getElementById("compensatorioValue").value);
+    var compensatorio = Number.isNaN(parsedCompensatorio) ? 0 : parsedCompensatorio;
 
-    if (compensatorio > calculoSalario[0]) {
-        alert("El número de horas con compensatorio no debe ser mayor al número de horas dominicales.");
-        document.getElementById("calculate-button").hidden = true;
-    }
-    else {
-        document.getElementById("calculate-button").hidden = false;
-    }
-
-}
-
-function alertMessage() {
-    let calculoSalario = calcularSalario();
-    let message = calculoSalario[1];
-    alert(message);
+    validarCompensatorio(compensatorio, totalHorasDominicales);
 }
