@@ -1,10 +1,25 @@
 {
   "name": "calculadora-salario",
-  "version": "1.0.0",
-  "description": "Calculadora de salario quincenal en Colombia de acuerdo con el Código Sustantivo del Trabajo.",
+  "version": "2.0.0",
+  "description": "Calculadora de salario quincenal en Colombia de acuerdo con el Código Sustantivo del Trabajo (Ley 2101 de 2021 y Ley 2466 de 2025).",
   "private": true,
+  "type": "module",
   "license": "MIT",
   "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
     "test": "node --test"
+  },
+  "dependencies": {
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.5"
   }
 }
