@@ -1,0 +1,9 @@
+{
+  "name": "calculadora-salario",
+  "version": "1.0.0",
+  "description": "Calculadora de salario quincenal en Colombia de acuerdo con el Código Sustantivo del Trabajo.",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  }
+}
