@@ -1,90 +1,30 @@
 <!DOCTYPE html>
 <html lang="es">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <script type="text/javascript" src="js/salary.js"></script>
-    <link rel="stylesheet" href="css/style.css">
-
-    <title>Cálculo de Salario</title>
-    
-</head>
-<body>
-
-    <div class="wrapper">
-        <h1>Calcule su salario quincenal</h1>
-        <p>
-            Digite su salario básico mensual y la fecha de inicio de la quincena
-            que quiere calcular.
-        </p>
-
-        <label for="salaryMonth"><strong>Salario</strong></label>
-        <input id="salaryMonth" type="number" value="1750905" min="0">
-        <br><br>
-
-        <label for="auxilioTransporte"><strong>Auxilio de transporte</strong></label>
-        <input id="auxilioTransporte" type="number" value="249095" min="0">
-        <br><br>
-
-        <label for="startDate"><strong>Fecha de inicio de la quincena</strong></label>
-        <input id="startDate" type="date" onchange="verQuincena()">
-
-        <button id="salary-button" onclick="verQuincena(true)">Ver quincena</button>
-        <br><br>
-
-    </div>
-
-    <div class="wrapper">
-        <p id="explanation" hidden>
-        Llene lo siguiente las horas de comienzo y el número de horas trabajadas cada día. Recuerde sumar el número de horas si trabajó domingos o festivos con compensatorio.
-        </p>
-
-        <div class="title-container" id="title-container" hidden>
-
-        </div>
-        <br>
-
-        <div class="form-days" id="form-days">
-
-        </div>
-        <br>
-
-        <div hidden class="compensatorio" id="compensatorio">
-            <label for="compensatorioValue"><strong>Número de horas con compensatorio</strong></label>
-            <input type="number" min="0" value="0" id="compensatorioValue" oninput="verificarCompensatorio()">
-            <p id="compensatorio-error" class="error-message" hidden></p>
-        </div>
-
-
-        <br>
-        <button id="calculate-button" onclick="calcularSalario()" hidden>Calcular</button>
-
-        <p id="result"></p>
-        <div id="payslip-breakdown" class="payslip-breakdown" hidden></div>
-
-    </div>
-
-    <script>
-        function initialDate(date) {
-            let year = date.getFullYear();
-            let month = date.getMonth() + 1;
-            if (month < 10) {
-                month = "0" + month;
-            }
-            let day = date.getDate();
-            if (day < 16) {
-                day = "01";
-            }
-            else {
-                day = "16"
-            }
-            return year+"-"+month+"-"+day;
-}
-        var today = new Date();
-        var todayInput = initialDate(today);
-        document.getElementById("startDate").value = todayInput;
-    </script>
-
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>Calculadora de Salario Quincenal Colombia 2026 | CST, Ley 2101 y Ley 2466</title>
+    <meta
+      name="description"
+      content="Calcula gratis tu salario quincenal en Colombia según el Código Sustantivo del Trabajo: jornada de 42 horas (divisor 210), recargo nocturno desde las 7 p. m., dominicales, festivos automáticos y deducciones de salud y pensión."
+    />
+    <meta property="og:title" content="Calculadora de Salario Quincenal Colombia 2026" />
+    <meta
+      property="og:description"
+      content="Calcula tu quincena, horas extras, recargos nocturnos, dominicales y festivos en Colombia con desprendible detallado."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="es_CO" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-slate-50 text-slate-900 antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
 </html>
