@@ -24,10 +24,25 @@ button {
     cursor: pointer;
 }
 
+button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
 .title-container {
     display: grid;
     grid-template-columns: 2fr 1fr 1fr;
     grid-gap: 1em;
+}
+
+.title-container[hidden] {
+    display: none;
+}
+
+.error-message {
+    color: #c62828;
+    font-size: 0.9em;
+    margin: -8px 0 12px 0;
 }
 
 .form-days {
