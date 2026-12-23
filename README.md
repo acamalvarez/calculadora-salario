@@ -6,10 +6,10 @@ Aplicación web construida con **React, Vite y Tailwind CSS** que calcula en tie
 
 - **Festivos de Colombia dinámicos con nombre:** Calcula automáticamente los 18 festivos oficiales de cualquier año según la Ley 51 de 1983 (*Ley Emiliani*) y el Domingo de Pascua, resaltando cada festivo y domingo en el calendario.
 - **Reglas laborales vigentes por fecha:**
-  - **Reducción gradual de jornada (Ley 2101 de 2021):** Ajusta automáticamente el divisor mensual (`240` → `235` → `230` → `220` → `210` horas/mes desde el 15 de julio de 2026) y la jornada ordinaria diaria base (`8` → `7` horas).
+  - **Reducción gradual de jornada (Ley 2101 de 2021):** Ajusta automáticamente el divisor mensual (`240` → `235` → `230` → `220` → `210` horas/mes desde el 15 de julio de 2026) y la jornada ordinaria diaria (`7` h/día en semana L–S de 6 días o `8` h/día en semana L–V de 5 días).
   - **Jornada nocturna (Ley 2466 de 2025, Art. 10):** Aplica recargo nocturno desde las **7:00 p. m.** a partir del 25 de diciembre de 2025 (y desde las 9:00 p. m. para fechas anteriores).
   - **Recargo dominical y festivo gradual (Ley 2466 de 2025, Art. 14):** Aplica el incremento progresivo (`75%` → `80%` desde julio 2025 → `90%` desde julio 2026 → `100%` desde julio 2027).
-- **Turnos rápidos (presets):** Permite aplicar turnos de *Mañana*, *Tarde* o *Noche* a toda la quincena con un clic, con opción para descansar domingos y festivos automáticamente.
+- **Turnos rápidos y horario en bloques de 30 min:** Incluye presets de *Oficina (L–V, 08:00–17:00 con 1 h de almuerzo)*, *Mañana*, *Tarde* y *Noche*, opciones para descansar domingos/festivos y sábados, y edición día por día con hora de inicio, hora de fin (con soporte de cruce de medianoche `+1d`) y pausa de almuerzo no remunerada (CST Art. 167).
 - **Desprendible de pago en tiempo real:** Muestra salario básico (mes comercial de 30 días / 15 días por quincena), recargos, horas extras, ajuste por compensatorio, auxilio de transporte, salud (4%), pensión (4%), neto estimado en COP, copia de resumen en texto plano e impresión/PDF.
 
 ## Desarrollo local

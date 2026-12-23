@@ -1,4 +1,4 @@
-import { SMMLV_2026, AUXILIO_TRANSPORTE_2026 } from '../lib/payroll.js';
+import { SMMLV_2026, AUXILIO_TRANSPORTE_2026, formatHours } from '../lib/payroll.js';
 
 export default function SalaryConfig({
   salaryMonth,
@@ -119,20 +119,26 @@ export default function SalaryConfig({
           </div>
         </div>
 
-        <dl className="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 border border-slate-200/70 p-3 text-center">
+        <dl className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-y-3 gap-x-2 rounded-xl bg-slate-50 border border-slate-200/70 p-3 text-center">
           <div>
             <dt className="text-[11px] font-medium text-slate-500">Divisor legal</dt>
             <dd className="text-sm font-semibold text-slate-800 tabular-nums">
               {payroll.horasMensuales} h/mes
             </dd>
           </div>
-          <div className="border-x border-slate-200/80">
+          <div className="sm:border-l border-slate-200/80">
+            <dt className="text-[11px] font-medium text-slate-500">Jornada ordinaria</dt>
+            <dd className="text-sm font-semibold text-slate-800 tabular-nums">
+              {formatHours(payroll.ordinaryHoursPerDay)} h/día ({payroll.workWeekDays === 5 ? 'L–V' : 'L–S'})
+            </dd>
+          </div>
+          <div className="sm:border-l border-slate-200/80">
             <dt className="text-[11px] font-medium text-slate-500">Inicio nocturno</dt>
             <dd className="text-sm font-semibold text-slate-800 tabular-nums">
               {payroll.nightStartHour}:00
             </dd>
           </div>
-          <div>
+          <div className="sm:border-l border-slate-200/80">
             <dt className="text-[11px] font-medium text-slate-500">Recargo dom/fest</dt>
             <dd className="text-sm font-semibold text-slate-800 tabular-nums">
               {payroll.recargoDominicalPercent}%

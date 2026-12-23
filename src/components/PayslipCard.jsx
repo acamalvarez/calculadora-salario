@@ -3,6 +3,7 @@ import { Copy, Check, Printer } from 'lucide-react';
 import {
   HOUR_CATEGORY_LABELS,
   formatCOP,
+  formatHours,
   buildPlainTextSummary,
 } from '../lib/payroll.js';
 
@@ -44,7 +45,8 @@ export default function PayslipCard({ payroll, startDate, endDate }) {
       <div className="p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-4 border-b border-slate-100 text-xs text-slate-500">
           <span>
-            Ordinarias diurnas: <strong className="text-slate-800">{payroll.sumTotalTipoHora.ordinaria} h</strong>
+            Ordinarias diurnas:{' '}
+            <strong className="text-slate-800">{formatHours(payroll.sumTotalTipoHora.ordinaria)} h</strong>
           </span>
           <span>
             Valor hora: <strong className="text-slate-800 tabular-nums">{formatCOP(payroll.salaryHour)}</strong>
@@ -88,7 +90,7 @@ export default function PayslipCard({ payroll, startDate, endDate }) {
                 <tr key={key}>
                   <td className="py-2.5 text-slate-700">{label}</td>
                   <td className="py-2.5 text-right text-slate-500 tabular-nums whitespace-nowrap">
-                    {count} h
+                    {formatHours(count)} h
                   </td>
                   <td className="py-2.5 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
                     {formatCOP(payroll.pagoPorTipoHora[key])}
@@ -101,7 +103,7 @@ export default function PayslipCard({ payroll, startDate, endDate }) {
               <tr>
                 <td className="py-2.5 text-slate-700">Ajuste horas con compensatorio</td>
                 <td className="py-2.5 text-right text-rose-700 tabular-nums whitespace-nowrap">
-                  -{payroll.compensatorio} h
+                  -{formatHours(payroll.compensatorio)} h
                 </td>
                 <td className="py-2.5 text-right font-medium text-rose-700 tabular-nums whitespace-nowrap">
                   -{formatCOP(payroll.valorHorasCompensatorio)}

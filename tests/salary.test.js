@@ -12,10 +12,17 @@ import {
   getCostHours,
   listHours,
   classifyHour,
+  listWorkedSlots,
+  classifySlots,
   getDiasQuincena,
   buildInitialDays,
   calculatePayroll,
   formatCOP,
+  formatHalfHour,
+  formatHours,
+  getElapsedHours,
+  crossesMidnight,
+  getNetWorkedHours,
   buildPlainTextSummary,
 } from '../src/lib/payroll.js';
 
@@ -162,4 +169,123 @@ test('calculatePayroll validates compensatorio bounds and 2 SMMLV warning', () =
   assert.equal(validComp.horasMensuales, 210);
   assert.equal(validComp.recargoDominicalPercent, 90);
   assert.equal(validComp.nightStartHour, 19);
+});
+
+test('30-minute time helpers format and compute elapsed, midnight, and net hours', () => {
+  assert.equal(formatHalfHour(8), '08:00');
+  assert.equal(formatHalfHour(8.5), '08:30');
+  assert.equal(formatHalfHour(0), '00:00');
+  assert.equal(formatHalfHour(23.5), '23:30');
+
+  assert.equal(formatHours(8), '8');
+  assert.equal(formatHours(8.5), '8.5');
+  assert.equal(formatHours(0.5), '0.5');
+
+  assert.equal(getElapsedHours(8, 17), 9);
+  assert.equal(getElapsedHours(8.5, 17), 8.5);
+  assert.equal(getElapsedHours(22, 5.5), 7.5);
+  assert.equal(getElapsedHours(8, 8), 0);
+
+  assert.equal(crossesMidnight(8, 17), false);
+  assert.equal(crossesMidnight(22, 6), true);
+  assert.equal(crossesMidnight(8, 8), false);
+
+  assert.equal(getNetWorkedHours({ worked: true, startHour: 8, endHour: 17, lunchHours: 1 }), 8);
+  assert.equal(getNetWorkedHours({ worked: true, startHour: 7.5, endHour: 17, lunchHours: 0.5 }), 9);
+  assert.equal(getNetWorkedHours({ worked: false, startHour: 8, endHour: 17, lunchHours: 1 }), 0);
+  assert.equal(getNetWorkedHours({ worked: true, startHour: 8, endHour: 9, lunchHours: 2 }), 0);
+});
+
+test('Oficina L–V preset (08:00–17:00, 1 h lunch) skips Saturdays and avoids phantom overtime post-July 2026', () => {
+  const days = buildInitialDays('2026-08-01', {
+    skipSundaysAndHolidays: true,
+    skipSaturdays: true,
+    startHour: 8,
+    endHour: 17,
+    lunchHours: 1,
+  });
+
+  // Aug 1–15, 2026: 15 days -> Sat Aug 1, Sun Aug 2, Fri Aug 7 (Batalla de Boyacá), Sat Aug 8, Sun Aug 9, Sat Aug 15 rested -> 9 worked weekdays
+  const workedDays = days.filter((d) => d.worked);
+  assert.equal(workedDays.length, 9);
+  assert.equal(days.filter((d) => d.isSaturday).every((d) => !d.worked), true);
+
+  const result = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2026,
+    days,
+    workWeekDays: 5,
+  });
+
+  assert.equal(result.ordinaryHoursPerDay, 8);
+  assert.equal(result.workWeekDays, 5);
+  assert.equal(result.sumTotalTipoHora.ordinaria, 72);
+  assert.equal(result.sumTotalTipoHora.extra_diurna, 0);
+  assert.equal(result.pagoHoras, 0);
+});
+
+test('lunch break shifts clock span accurately across 19:00 night boundary and 30-min steps', () => {
+  // 08:00–20:00 with 1 h lunch on L–V -> 11 h worked: 8 h ordinaria, 2 h extra_diurna (17–19), 1 h extra_nocturna (19–20)
+  const overtimeRes = calculatePayroll({
+    salaryMonth: 2100000,
+    auxilioTransporteMonth: 0,
+    workWeekDays: 5,
+    days: [{ date: '2026-08-04', worked: true, startHour: 8, endHour: 20, lunchHours: 1 }],
+  });
+  assert.equal(overtimeRes.sumTotalTipoHora.ordinaria, 8);
+  assert.equal(overtimeRes.sumTotalTipoHora.extra_diurna, 2);
+  assert.equal(overtimeRes.sumTotalTipoHora.extra_nocturna, 1);
+
+  // 11:00–20:00 with 1 h lunch on L–V -> 8 h worked: 7 h ordinaria + 1 h recargo_nocturno (19–20)
+  const midDayRes = calculatePayroll({
+    salaryMonth: 2100000,
+    auxilioTransporteMonth: 0,
+    workWeekDays: 5,
+    days: [{ date: '2026-08-04', worked: true, startHour: 11, endHour: 20, lunchHours: 1 }],
+  });
+  assert.equal(midDayRes.sumTotalTipoHora.ordinaria, 7);
+  assert.equal(midDayRes.sumTotalTipoHora.recargo_nocturno, 1);
+
+  // 30-min steps: 11:30–19:30 with 0 h lunch on L–V -> 7.5 h ordinaria + 0.5 h recargo_nocturno
+  const halfHourRes = calculatePayroll({
+    salaryMonth: 2100000,
+    auxilioTransporteMonth: 0,
+    workWeekDays: 5,
+    days: [{ date: '2026-08-04', worked: true, startHour: 11.5, endHour: 19.5, lunchHours: 0 }],
+  });
+  assert.equal(halfHourRes.sumTotalTipoHora.ordinaria, 7.5);
+  assert.equal(halfHourRes.sumTotalTipoHora.recargo_nocturno, 0.5);
+  // Hour rate = 2,100,000 / 210 = 10,000 -> 0.5 h * 10,000 * 0.35 = 1,750
+  assert.equal(Math.round(halfHourRes.pagoPorTipoHora.recargo_nocturno), 1750);
+
+  const summary = buildPlainTextSummary(halfHourRes, '2026-08-04', '2026-08-04');
+  assert.ok(summary.includes('Recargo nocturno (0.5 h)'));
+});
+
+test('overnight 30-min shift crossing Saturday into Sunday classifies slots and supports half-hour compensatorio', () => {
+  // Saturday 2026-08-01 22:00 -> Sunday 2026-08-02 05:30 (7.5 h, L–S -> 7 h ordinary)
+  // 22:00–00:00 = 2 h recargo_nocturno
+  // 00:00–05:00 = 5 h dominical_nocturna
+  // 05:00–05:30 = 0.5 h extra_dominical_nocturna
+  const slots = listWorkedSlots(new Date(2026, 7, 1), 22, 7.5, 0);
+  assert.equal(slots.length, 15);
+  const types = classifySlots(slots, { workWeekDays: 6 });
+  assert.equal(types.filter((t) => t === 'recargo_nocturno').length, 4);
+  assert.equal(types.filter((t) => t === 'dominical_nocturna').length, 10);
+  assert.equal(types.filter((t) => t === 'extra_dominical_nocturna').length, 1);
+
+  const res = calculatePayroll({
+    salaryMonth: 2100000,
+    auxilioTransporteMonth: 0,
+    workWeekDays: 6,
+    compensatorio: 2.5,
+    days: [{ date: '2026-08-01', worked: true, startHour: 22, endHour: 5.5, lunchHours: 0 }],
+  });
+  assert.equal(res.sumTotalTipoHora.recargo_nocturno, 2);
+  assert.equal(res.sumTotalTipoHora.dominical_nocturna, 5);
+  assert.equal(res.sumTotalTipoHora.extra_dominical_nocturna, 0.5);
+  assert.equal(res.totalHorasDominicales, 5);
+  assert.equal(res.compensatorio, 2.5);
+  assert.equal(res.compensatorioError, null);
+  assert.equal(Math.round(res.valorHorasCompensatorio), 25000);
 });

@@ -125,8 +125,66 @@ export function getHorasMensuales(date) {
   return 240;                              // 48 horas/semana
 }
 
-// Jornada diaria ordinaria base según Ley 2101 de 2021
-export function getHorasOrdinariasDia(date) {
+export const SLOT_MINUTES = 30;
+export const SLOT_HOURS = 0.5;
+export const HALF_HOUR_OPTIONS = Array.from({ length: 48 }, (_, i) => i * 0.5);
+export const LUNCH_OPTIONS = [0, 0.5, 1, 1.5, 2];
+
+export function roundToHalf(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round(num * 2) / 2;
+}
+
+export function normalizeHalfHour(value, fallback = 6) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  const rounded = Math.round(num * 2) / 2;
+  return ((rounded % 24) + 24) % 24;
+}
+
+export function formatHalfHour(hourValue) {
+  const normalized = normalizeHalfHour(hourValue, 0);
+  const hours = Math.floor(normalized);
+  const minutes = Math.round((normalized - hours) * 60);
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+
+export function formatHours(hours) {
+  const rounded = roundToHalf(hours);
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+export function getElapsedHours(startHour, endHour) {
+  const s = normalizeHalfHour(startHour, 0);
+  const e = normalizeHalfHour(endHour, 0);
+  if (s === e) return 0;
+  return e > s ? roundToHalf(e - s) : roundToHalf(24 - s + e);
+}
+
+export function crossesMidnight(startHour, endHour) {
+  const s = normalizeHalfHour(startHour, 0);
+  const e = normalizeHalfHour(endHour, 0);
+  return s !== e && e < s;
+}
+
+export function getNetWorkedHours(day) {
+  if (!day || day.worked === false) return 0;
+  const hasEndHour = day.endHour !== undefined && day.endHour !== null && day.endHour !== '';
+  if (!hasEndHour) {
+    return Math.max(0, roundToHalf(Number(day.numHours) || 0));
+  }
+  const elapsed = getElapsedHours(day.startHour, day.endHour);
+  if (elapsed <= 0) return 0;
+  const lunch = Math.max(0, roundToHalf(Number(day.lunchHours) || 0));
+  return Math.max(0, roundToHalf(elapsed - Math.min(lunch, elapsed)));
+}
+
+// Jornada diaria ordinaria base según Ley 2101 de 2021 y distribución semanal (CST Art. 161)
+// En semana de 6 días (L–S): 8 h hasta 14 jul 2026, 7 h desde 15 jul 2026 (6 × 7 = 42 h/sem).
+// En semana de 5 días (L–V): 8 h/día (5 × 8 = 40 h/sem, dentro del tope legal de 42 h/sem).
+export function getHorasOrdinariasDia(date, workWeekDays = 6) {
+  if (workWeekDays === 5) return 8;
   return convertDate(date) >= '2026-07-15' ? 7 : 8;
 }
 
@@ -201,22 +259,56 @@ export function buildQuincenaDates(startDateStr) {
   return dates;
 }
 
-export function buildInitialDays(startDateStr, { skipSundaysAndHolidays = true, startHour = 6, numHours = null } = {}) {
+export function buildInitialDays(
+  startDateStr,
+  {
+    skipSundaysAndHolidays = true,
+    skipSaturdays = false,
+    startHour = 6,
+    endHour = null,
+    lunchHours = 0,
+    numHours = null,
+  } = {}
+) {
+  const workWeekDays = skipSaturdays ? 5 : 6;
+  const safeStart = normalizeHalfHour(startHour, 6);
+  const safeLunch = Math.max(0, roundToHalf(lunchHours));
+
   return buildQuincenaDates(startDateStr).map((dateObj) => {
     const dateStr = convertDate(dateObj);
     const holidayName = getHolidayName(dateObj);
-    const isSunday = dateObj.getDay() === 0;
+    const dayOfWeek = dateObj.getDay();
+    const isSunday = dayOfWeek === 0;
+    const isSaturday = dayOfWeek === 6;
     const isRestDay = isSunday || Boolean(holidayName);
-    const defaultHours = numHours !== null ? numHours : getHorasOrdinariasDia(dateObj);
+    const shouldRest =
+      (skipSundaysAndHolidays && isRestDay) || (skipSaturdays && isSaturday);
 
-    return {
+    const defaultWorkedHours =
+      numHours !== null ? Math.max(0, roundToHalf(numHours)) : getHorasOrdinariasDia(dateObj, workWeekDays);
+
+    const resolvedEndHour =
+      endHour !== null && endHour !== undefined
+        ? normalizeHalfHour(endHour, safeStart)
+        : normalizeHalfHour(safeStart + defaultWorkedHours + safeLunch, safeStart);
+
+    const worked = !shouldRest && (numHours === null || defaultWorkedHours > 0);
+    const dayObj = {
       date: dateStr,
-      dayOfWeek: dateObj.getDay(),
+      dayOfWeek,
       isSunday,
+      isSaturday,
       holidayName,
       isRestDay,
-      startHour,
-      numHours: skipSundaysAndHolidays && isRestDay ? 0 : defaultHours,
+      worked,
+      startHour: safeStart,
+      endHour: resolvedEndHour,
+      lunchHours: safeLunch,
+    };
+
+    return {
+      ...dayObj,
+      numHours: getNetWorkedHours(dayObj),
     };
   });
 }
@@ -227,19 +319,20 @@ export function listHours(startHourDate, numHours) {
   const month = startHourDate.getMonth();
   const day = startHourDate.getDate();
   const hour = startHourDate.getHours();
+  const minute = startHourDate.getMinutes();
 
   for (let i = 0; i < numHours; i++) {
-    hoursMap[i] = new Date(year, month, day, hour + i);
+    hoursMap[i] = new Date(year, month, day, hour + i, minute);
   }
   return hoursMap;
 }
 
-export function classifyHour(hourDatelist) {
+export function classifyHour(hourDatelist, { workWeekDays = 6 } = {}) {
   const listTipoHora = {};
   for (const [key, value] of Object.entries(hourDatelist)) {
     const domingo = esDomingo(value);
     const horaNoche = esHoraNocturna(value);
-    const horasOrdinariasDia = getHorasOrdinariasDia(value);
+    const horasOrdinariasDia = getHorasOrdinariasDia(value, workWeekDays);
 
     let horaTipo;
     if (Number(key) < horasOrdinariasDia) {
@@ -258,10 +351,63 @@ export function classifyHour(hourDatelist) {
   return listTipoHora;
 }
 
-export function calculatePayroll({ salaryMonth, auxilioTransporteMonth, days, compensatorio = 0 }) {
+// Genera bloques trabajados de 30 minutos omitiendo la pausa no remunerada (CST Art. 167)
+// en el punto medio del turno para preservar con exactitud los cruces nocturnos (19:00) y de medianoche.
+export function listWorkedSlots(dateObj, startHour, elapsedHours, lunchHours = 0) {
+  const elapsedSlots = Math.max(0, Math.round(elapsedHours * 2));
+  const lunchSlots = Math.min(elapsedSlots, Math.max(0, Math.round(lunchHours * 2)));
+  if (elapsedSlots - lunchSlots <= 0) return [];
+
+  const lunchStartSlot = lunchSlots > 0 ? Math.floor((elapsedSlots - lunchSlots) / 2) : -1;
+  const lunchEndSlot = lunchSlots > 0 ? lunchStartSlot + lunchSlots : -1;
+
+  const year = dateObj.getFullYear();
+  const month = dateObj.getMonth();
+  const day = dateObj.getDate();
+  const startTotalMinutes = Math.round(normalizeHalfHour(startHour, 0) * 60);
+
+  const slots = [];
+  for (let i = 0; i < elapsedSlots; i++) {
+    if (i >= lunchStartSlot && i < lunchEndSlot) continue;
+    const totalMinutes = startTotalMinutes + i * SLOT_MINUTES;
+    const hour = Math.floor(totalMinutes / 60);
+    const minute = totalMinutes % 60;
+    slots.push(new Date(year, month, day, hour, minute));
+  }
+  return slots;
+}
+
+export function classifySlots(slotDates, { workWeekDays = 6 } = {}) {
+  return slotDates.map((slotDate, index) => {
+    const domingo = esDomingo(slotDate);
+    const horaNoche = esHoraNocturna(slotDate);
+    const ordinarySlots = Math.round(getHorasOrdinariasDia(slotDate, workWeekDays) * 2);
+
+    if (index < ordinarySlots) {
+      if (!horaNoche && !domingo) return 'ordinaria';
+      if (horaNoche && !domingo) return 'recargo_nocturno';
+      if (!horaNoche && domingo) return 'dominical_diurna';
+      return 'dominical_nocturna';
+    }
+
+    if (!horaNoche && !domingo) return 'extra_diurna';
+    if (horaNoche && !domingo) return 'extra_nocturna';
+    if (!horaNoche && domingo) return 'extra_dominical_diurna';
+    return 'extra_dominical_nocturna';
+  });
+}
+
+export function calculatePayroll({
+  salaryMonth,
+  auxilioTransporteMonth,
+  days,
+  compensatorio = 0,
+  workWeekDays = 6,
+}) {
   const safeSalary = Number.isFinite(salaryMonth) && salaryMonth > 0 ? salaryMonth : 0;
   const safeAuxilio = Number.isFinite(auxilioTransporteMonth) && auxilioTransporteMonth > 0 ? auxilioTransporteMonth : 0;
   const safeCompensatorio = Number.isFinite(compensatorio) ? compensatorio : 0;
+  const safeWorkWeekDays = workWeekDays === 5 ? 5 : 6;
 
   const sumTotalTipoHora = {
     ordinaria: 0,
@@ -287,26 +433,38 @@ export function calculatePayroll({ salaryMonth, auxilioTransporteMonth, days, co
   let pagoHoras = 0;
 
   for (const item of days) {
-    const parsedStartHour = Number(item.startHour);
-    const startHour = Number.isNaN(parsedStartHour) ? 6 : Math.min(23, Math.max(0, Math.floor(parsedStartHour)));
-    const parsedNumHours = Number(item.numHours);
-    const numHours = Number.isNaN(parsedNumHours) ? 0 : Math.max(0, Math.floor(parsedNumHours));
+    if (item.worked === false) continue;
 
-    if (numHours === 0) continue;
+    const startHour = normalizeHalfHour(item.startHour, 6);
+    const hasEndHour = item.endHour !== undefined && item.endHour !== null && item.endHour !== '';
+    const lunchHours = Math.max(0, roundToHalf(Number(item.lunchHours) || 0));
+
+    let elapsedHours;
+    if (hasEndHour) {
+      elapsedHours = getElapsedHours(startHour, item.endHour);
+    } else {
+      const parsedNumHours = Number(item.numHours);
+      const workedHours = Number.isNaN(parsedNumHours) ? 0 : Math.max(0, roundToHalf(parsedNumHours));
+      elapsedHours = workedHours > 0 ? roundToHalf(workedHours + lunchHours) : 0;
+    }
+
+    if (elapsedHours <= 0) continue;
 
     const parsedDate = convertInputDate(item.date);
-    const start = new Date(parsedDate.getFullYear(), parsedDate.getMonth(), parsedDate.getDate(), startHour);
-    const hourDateList = listHours(start, numHours);
-    const classifiedHour = classifyHour(hourDateList);
+    const workedSlots = listWorkedSlots(parsedDate, startHour, elapsedHours, lunchHours);
+    if (workedSlots.length === 0) continue;
 
-    for (const [key, value] of Object.entries(classifiedHour)) {
-      sumTotalTipoHora[value] += 1;
-      if (value !== 'ordinaria') {
-        const hourDate = hourDateList[key];
-        const factor = getCostHours(hourDate)[value];
-        const hourRate = safeSalary / getHorasMensuales(hourDate);
-        const amount = hourRate * factor;
-        pagoPorTipoHora[value] += amount;
+    const classified = classifySlots(workedSlots, { workWeekDays: safeWorkWeekDays });
+
+    for (let i = 0; i < classified.length; i++) {
+      const tipo = classified[i];
+      sumTotalTipoHora[tipo] += SLOT_HOURS;
+      if (tipo !== 'ordinaria') {
+        const slotDate = workedSlots[i];
+        const factor = getCostHours(slotDate)[tipo];
+        const hourRate = safeSalary / getHorasMensuales(slotDate);
+        const amount = hourRate * factor * SLOT_HOURS;
+        pagoPorTipoHora[tipo] += amount;
         pagoHoras += amount;
       }
     }
@@ -318,12 +476,13 @@ export function calculatePayroll({ salaryMonth, auxilioTransporteMonth, days, co
   if (safeCompensatorio < 0) {
     compensatorioError = 'El número de horas con compensatorio no puede ser negativo.';
   } else if (safeCompensatorio > totalHorasDominicales) {
-    compensatorioError = `El número de horas con compensatorio (${safeCompensatorio}) no debe ser mayor al número de horas dominicales/festivas (${totalHorasDominicales}).`;
+    compensatorioError = `El número de horas con compensatorio (${formatHours(safeCompensatorio)}) no debe ser mayor al número de horas dominicales/festivas (${formatHours(totalHorasDominicales)}).`;
   }
 
   const referenceDate = days.length > 0 ? convertInputDate(days[0].date) : new Date();
   const diasQuincena = days.length > 0 ? getDiasQuincena(referenceDate) : 0;
   const horasMensuales = getHorasMensuales(referenceDate);
+  const ordinaryHoursPerDay = getHorasOrdinariasDia(referenceDate, safeWorkWeekDays);
   const salaryDay = safeSalary / 30;
   const salaryHour = safeSalary / horasMensuales;
   const auxilioTransporteDia = safeAuxilio / 30;
@@ -347,6 +506,8 @@ export function calculatePayroll({ salaryMonth, auxilioTransporteMonth, days, co
     totalHorasDominicales,
     diasQuincena,
     horasMensuales,
+    ordinaryHoursPerDay,
+    workWeekDays: safeWorkWeekDays,
     salaryHour,
     pagoDias,
     pagoDiasTransporte,
@@ -385,12 +546,12 @@ export function buildPlainTextSummary(payroll, startDate, endDate) {
   for (const [key, label] of Object.entries(HOUR_CATEGORY_LABELS)) {
     const count = payroll.sumTotalTipoHora[key];
     if (count > 0) {
-      lines.push(`- ${label} (${count} h): ${formatCOP(payroll.pagoPorTipoHora[key])}`);
+      lines.push(`- ${label} (${formatHours(count)} h): ${formatCOP(payroll.pagoPorTipoHora[key])}`);
     }
   }
 
   if (payroll.compensatorio > 0) {
-    lines.push(`- Ajuste compensatorio (-${payroll.compensatorio} h): -${formatCOP(payroll.valorHorasCompensatorio)}`);
+    lines.push(`- Ajuste compensatorio (-${formatHours(payroll.compensatorio)} h): -${formatCOP(payroll.valorHorasCompensatorio)}`);
   }
 
   if (payroll.pagoDiasTransporte > 0) {

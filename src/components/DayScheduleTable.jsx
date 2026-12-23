@@ -1,4 +1,12 @@
-import { convertInputDate } from '../lib/payroll.js';
+import {
+  HALF_HOUR_OPTIONS,
+  LUNCH_OPTIONS,
+  convertInputDate,
+  formatHalfHour,
+  formatHours,
+  getNetWorkedHours,
+  crossesMidnight,
+} from '../lib/payroll.js';
 
 const WEEKDAY_FORMATTER = new Intl.DateTimeFormat('es-CO', {
   weekday: 'short',
@@ -10,6 +18,13 @@ function formatShortDay(dateStr) {
   const dateObj = convertInputDate(dateStr);
   const formatted = WEEKDAY_FORMATTER.format(dateObj);
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+}
+
+function formatEndOptionLabel(endHour, startHour) {
+  const base = formatHalfHour(endHour);
+  if (endHour === startHour) return `${base} (0 h)`;
+  if (crossesMidnight(startHour, endHour)) return `${base} (+1d)`;
+  return base;
 }
 
 export default function DayScheduleTable({
@@ -30,77 +45,161 @@ export default function DayScheduleTable({
           3. Horario día por día
         </h2>
         <p className="text-sm text-slate-500">
-          Los domingos y festivos oficiales de Colombia se resaltan automáticamente.
+          Marca los días trabajados y ajusta inicio, fin y almuerzo (pausa no remunerada, CST Art. 167).
         </p>
       </div>
 
-      <div className="hidden sm:grid sm:grid-cols-12 gap-3 px-3 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-100">
-        <div className="col-span-6">Día</div>
-        <div className="col-span-3">Hora inicio (0–23)</div>
-        <div className="col-span-3">Horas trabajadas</div>
+      <div className="hidden sm:grid sm:grid-cols-[minmax(130px,1fr)_82px_124px_76px_54px] gap-2 px-3 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-100">
+        <div>Día</div>
+        <div>Inicio</div>
+        <div>Fin</div>
+        <div>Almuerzo</div>
+        <div className="text-right">Neto</div>
       </div>
 
       <div className="divide-y divide-slate-100">
         {days.map((day, index) => {
-          const rowBg = day.isRestDay ? 'bg-amber-50/50' : 'bg-white';
+          const dayLabel = formatShortDay(day.date);
+          const netHours = getNetWorkedHours(day);
+          const isWorked = day.worked !== false;
+          const rowBg = day.isRestDay
+            ? 'bg-amber-50/50'
+            : !isWorked
+              ? 'bg-slate-50/60'
+              : 'bg-white';
+
           return (
             <div
               key={day.date}
-              className={`grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-3 items-center py-3 px-3 rounded-lg ${rowBg}`}
+              className={`grid grid-cols-1 sm:grid-cols-[minmax(130px,1fr)_82px_124px_76px_54px] gap-2.5 sm:gap-2 items-center py-3 px-3 rounded-lg transition-colors ${rowBg}`}
             >
-              <div className="sm:col-span-6 flex flex-wrap items-center gap-2">
-                <span className="text-sm font-semibold text-slate-800 tabular-nums">
-                  {formatShortDay(day.date)}
+              <div className="flex items-start justify-between sm:justify-start gap-2 min-w-0">
+                <label
+                  htmlFor={`worked-${index}`}
+                  className="flex items-start gap-2.5 cursor-pointer select-none min-w-0"
+                >
+                  <input
+                    id={`worked-${index}`}
+                    type="checkbox"
+                    checked={isWorked}
+                    onChange={(e) => onUpdateDay(index, 'worked', e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-sky-700 focus-visible:outline-2 focus-visible:outline-sky-700 focus-visible:outline-offset-2"
+                  />
+                  <span className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <span
+                      className={`text-sm font-semibold tabular-nums ${
+                        isWorked ? 'text-slate-800' : 'text-slate-400'
+                      }`}
+                    >
+                      {dayLabel}
+                    </span>
+                    {day.holidayName && (
+                      <span className="inline-flex items-center rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+                        Festivo · {day.holidayName}
+                      </span>
+                    )}
+                    {!day.holidayName && day.isSunday && (
+                      <span className="inline-flex items-center rounded-md bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-900">
+                        Domingo
+                      </span>
+                    )}
+                  </span>
+                </label>
+
+                <span
+                  className={`sm:hidden shrink-0 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${
+                    isWorked && netHours > 0
+                      ? 'bg-sky-50 text-sky-800 border border-sky-200/70'
+                      : 'bg-slate-100 text-slate-500'
+                  }`}
+                >
+                  {isWorked ? `${formatHours(netHours)} h` : 'Descanso'}
                 </span>
-                {day.holidayName && (
-                  <span className="inline-flex items-center rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
-                    Festivo · {day.holidayName}
-                  </span>
-                )}
-                {!day.holidayName && day.isSunday && (
-                  <span className="inline-flex items-center rounded-md bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-900">
-                    Domingo
-                  </span>
-                )}
               </div>
 
-              <div className="grid grid-cols-2 sm:contents gap-2.5">
-                <div className="sm:col-span-3">
+              <div
+                className={
+                  isWorked ? 'grid grid-cols-3 sm:contents gap-2' : 'hidden sm:contents'
+                }
+              >
+                <div>
                   <label
                     htmlFor={`startHour-${index}`}
-                    className="block sm:hidden text-xs font-medium text-slate-500 mb-1"
+                    className="block sm:sr-only text-xs font-medium text-slate-500 mb-1"
                   >
-                    Hora inicio
+                    Inicio<span className="sr-only"> ({dayLabel})</span>
                   </label>
-                  <input
+                  <select
                     id={`startHour-${index}`}
-                    type="number"
-                    min="0"
-                    max="23"
                     value={day.startHour}
-                    onChange={(e) => onUpdateDay(index, 'startHour', e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 tabular-nums focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none"
-                  />
+                    disabled={!isWorked}
+                    onChange={(e) => onUpdateDay(index, 'startHour', Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs sm:text-sm text-slate-900 tabular-nums focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed"
+                  >
+                    {HALF_HOUR_OPTIONS.map((hour) => (
+                      <option key={hour} value={hour}>
+                        {formatHalfHour(hour)}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
-                <div className="sm:col-span-3">
+                <div>
                   <label
-                    htmlFor={`numHours-${index}`}
-                    className="block sm:hidden text-xs font-medium text-slate-500 mb-1"
+                    htmlFor={`endHour-${index}`}
+                    className="block sm:sr-only text-xs font-medium text-slate-500 mb-1"
                   >
-                    Horas trabajadas
+                    Fin<span className="sr-only"> ({dayLabel})</span>
                   </label>
-                  <input
-                    id={`numHours-${index}`}
-                    type="number"
-                    min="0"
-                    max="16"
-                    step="1"
-                    value={day.numHours}
-                    onChange={(e) => onUpdateDay(index, 'numHours', e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 tabular-nums focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none"
-                  />
+                  <select
+                    id={`endHour-${index}`}
+                    value={day.endHour}
+                    disabled={!isWorked}
+                    onChange={(e) => onUpdateDay(index, 'endHour', Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs sm:text-sm text-slate-900 tabular-nums focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed"
+                  >
+                    {HALF_HOUR_OPTIONS.map((hour) => (
+                      <option key={hour} value={hour}>
+                        {formatEndOptionLabel(hour, day.startHour)}
+                      </option>
+                    ))}
+                  </select>
                 </div>
+
+                <div>
+                  <label
+                    htmlFor={`lunchHours-${index}`}
+                    className="block sm:sr-only text-xs font-medium text-slate-500 mb-1"
+                  >
+                    Almuerzo<span className="sr-only"> ({dayLabel})</span>
+                  </label>
+                  <select
+                    id={`lunchHours-${index}`}
+                    value={day.lunchHours}
+                    disabled={!isWorked}
+                    onChange={(e) => onUpdateDay(index, 'lunchHours', Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs sm:text-sm text-slate-900 tabular-nums focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed"
+                  >
+                    {LUNCH_OPTIONS.map((hours) => (
+                      <option key={hours} value={hours}>
+                        {formatHours(hours)} h
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="hidden sm:flex justify-end">
+                <span
+                  data-testid={`netHours-${index}`}
+                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums whitespace-nowrap ${
+                    isWorked && netHours > 0
+                      ? 'bg-sky-50 text-sky-800 border border-sky-200/70'
+                      : 'bg-slate-100 text-slate-400'
+                  }`}
+                >
+                  {isWorked ? `${formatHours(netHours)} h` : 'Libre'}
+                </span>
               </div>
             </div>
           );
@@ -117,7 +216,8 @@ export default function DayScheduleTable({
               Horas dominicales/festivas con día compensatorio
             </label>
             <p className="text-xs text-slate-500 mt-0.5">
-              Registradas en esta quincena: <strong className="text-slate-700">{totalHorasDominicales} h</strong>.
+              Registradas en esta quincena:{' '}
+              <strong className="text-slate-700">{formatHours(totalHorasDominicales)} h</strong>.
             </p>
           </div>
           <input
@@ -125,7 +225,10 @@ export default function DayScheduleTable({
             type="number"
             min="0"
             max={totalHorasDominicales}
+            step="0.5"
             value={compensatorio}
+            aria-invalid={Boolean(compensatorioError)}
+            aria-describedby={compensatorioError ? 'compensatorio-error' : undefined}
             onChange={(e) => onCompensatorioChange(e.target.value)}
             className="w-full sm:w-28 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 tabular-nums focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none"
           />
