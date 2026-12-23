@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Calculator } from 'lucide-react';
 import {
-  SMMLV_2026,
-  AUXILIO_TRANSPORTE_2026,
+  getLegalValuesForDate,
   getInitialQuincenaDate,
   buildInitialDays,
   calculatePayroll,
@@ -25,12 +24,17 @@ const PRESET_DEFAULTS = {
 
 export default function App() {
   const initialDate = useMemo(() => getInitialQuincenaDate(), []);
+  const initialLegal = useMemo(
+    () => getLegalValuesForDate(convertInputDate(initialDate)),
+    [initialDate]
+  );
 
-  const [salaryMonth, setSalaryMonth] = useState(String(SMMLV_2026));
-  const [auxilioTransporte, setAuxilioTransporte] = useState(String(AUXILIO_TRANSPORTE_2026));
+  const [salaryMonth, setSalaryMonth] = useState(String(initialLegal.smmlv));
+  const [auxilioTransporte, setAuxilioTransporte] = useState(String(initialLegal.auxilioTransporte));
   const [startDate, setStartDate] = useState(initialDate);
   const [skipRestDays, setSkipRestDays] = useState(true);
   const [skipSaturdays, setSkipSaturdays] = useState(false);
+  const [flexibleSchedule, setFlexibleSchedule] = useState(false);
   const [activePreset, setActivePreset] = useState('morning');
   const [days, setDays] = useState(() =>
     buildInitialDays(initialDate, {
@@ -41,6 +45,7 @@ export default function App() {
     })
   );
   const [compensatorio, setCompensatorio] = useState('0');
+  const [compensatorioMode, setCompensatorioMode] = useState('habitual');
 
   const workWeekDays = skipSaturdays ? 5 : 6;
 
@@ -50,23 +55,46 @@ export default function App() {
       auxilioTransporteMonth: parseFloat(auxilioTransporte) || 0,
       days,
       compensatorio: parseFloat(compensatorio) || 0,
+      compensatorioMode,
       workWeekDays,
+      flexibleSchedule: skipSaturdays && flexibleSchedule,
     });
-  }, [salaryMonth, auxilioTransporte, days, compensatorio, workWeekDays]);
+  }, [
+    salaryMonth,
+    auxilioTransporte,
+    days,
+    compensatorio,
+    compensatorioMode,
+    workWeekDays,
+    skipSaturdays,
+    flexibleSchedule,
+  ]);
 
   function handleStartDateChange(newDate) {
     if (!newDate) return;
     setStartDate(newDate);
-    const presetConfig = PRESET_DEFAULTS[activePreset] || PRESET_DEFAULTS.morning;
-    setDays(
-      buildInitialDays(newDate, {
-        skipSundaysAndHolidays: skipRestDays,
-        skipSaturdays,
-        startHour: presetConfig.startHour,
-        endHour: presetConfig.endHour,
-        lunchHours: presetConfig.lunchHours,
-      })
-    );
+    if (activePreset === null) {
+      setDays(
+        buildInitialDays(newDate, {
+          skipSundaysAndHolidays: skipRestDays,
+          skipSaturdays,
+          startHour: 6,
+          lunchHours: 0,
+          numHours: 0,
+        })
+      );
+    } else {
+      const presetConfig = PRESET_DEFAULTS[activePreset] || PRESET_DEFAULTS.morning;
+      setDays(
+        buildInitialDays(newDate, {
+          skipSundaysAndHolidays: skipRestDays,
+          skipSaturdays,
+          startHour: presetConfig.startHour,
+          endHour: presetConfig.endHour,
+          lunchHours: presetConfig.lunchHours,
+        })
+      );
+    }
     setCompensatorio('0');
   }
 
@@ -79,8 +107,8 @@ export default function App() {
   }
 
   function handleApplySmmlv() {
-    setSalaryMonth(String(SMMLV_2026));
-    setAuxilioTransporte(String(AUXILIO_TRANSPORTE_2026));
+    setSalaryMonth(String(payroll.smmlv));
+    setAuxilioTransporte(String(payroll.auxilioTransporteLegal));
   }
 
   function handleApplyPreset(preset) {
@@ -95,7 +123,7 @@ export default function App() {
     setDays((prev) =>
       prev.map((day) => {
         const dateObj = convertInputDate(day.date);
-        const defaultHours = getHorasOrdinariasDia(dateObj, nextWorkWeekDays);
+        const defaultHours = getHorasOrdinariasDia(dateObj, nextWorkWeekDays, false);
         const startHour = preset.startHour;
         const lunchHours = preset.lunchHours ?? 0;
         const endHour =
@@ -121,15 +149,68 @@ export default function App() {
     setCompensatorio('0');
   }
 
-  function handleToggleSkipSaturdays(checked) {
-    setSkipSaturdays(checked);
+  function handleToggleSkipRestDays(checked) {
+    setSkipRestDays(checked);
     setDays((prev) =>
       prev.map((day) => {
-        if (!day.isSaturday) return day;
-        const shouldRest = checked || (skipRestDays && day.isRestDay);
+        if (!day.isRestDay) return day;
+        const shouldRest = checked || (skipSaturdays && day.isSaturday);
         const updated = {
           ...day,
           worked: !shouldRest,
+        };
+        return {
+          ...updated,
+          numHours: getNetWorkedHours(updated),
+        };
+      })
+    );
+    if (checked) {
+      setCompensatorio('0');
+    }
+  }
+
+  function handleToggleSkipSaturdays(checked) {
+    const nextWorkWeekDays = checked ? 5 : 6;
+    setSkipSaturdays(checked);
+    if (!checked) {
+      setFlexibleSchedule(false);
+    }
+
+    const presetConfig = activePreset ? PRESET_DEFAULTS[activePreset] : null;
+    const shouldClearOfficePreset = !checked && activePreset === 'office';
+    if (shouldClearOfficePreset) {
+      setActivePreset(null);
+    }
+
+    setDays((prev) =>
+      prev.map((day) => {
+        const dateObj = convertInputDate(day.date);
+        const defaultHours = getHorasOrdinariasDia(dateObj, nextWorkWeekDays, false);
+
+        let worked = day.worked;
+        if (day.isSaturday) {
+          const shouldRest = checked || (skipRestDays && day.isRestDay);
+          worked = !shouldRest;
+        }
+
+        let endHour = day.endHour;
+        if (presetConfig && presetConfig.endHour === null) {
+          endHour = normalizeHalfHour(
+            day.startHour + defaultHours + (day.lunchHours || 0),
+            day.startHour
+          );
+        } else if (shouldClearOfficePreset) {
+          endHour = normalizeHalfHour(
+            day.startHour + defaultHours + (day.lunchHours || 0),
+            day.startHour
+          );
+        }
+
+        const updated = {
+          ...day,
+          worked,
+          endHour,
         };
         return {
           ...updated,
@@ -198,10 +279,17 @@ export default function App() {
             <ShiftPresets
               skipRestDays={skipRestDays}
               skipSaturdays={skipSaturdays}
-              ordinaryHoursPerDay={payroll.ordinaryHoursPerDay}
+              flexibleSchedule={flexibleSchedule}
+              ordinaryHoursPerDay={getHorasOrdinariasDia(
+                convertInputDate(startDate),
+                workWeekDays,
+                false
+              )}
+              weeklyMaxHours={payroll.horasSemanales}
               activePreset={activePreset}
-              onToggleSkipRestDays={setSkipRestDays}
+              onToggleSkipRestDays={handleToggleSkipRestDays}
               onToggleSkipSaturdays={handleToggleSkipSaturdays}
+              onToggleFlexibleSchedule={setFlexibleSchedule}
               onApplyPreset={handleApplyPreset}
               onClearAll={handleClearAll}
             />
@@ -210,9 +298,13 @@ export default function App() {
               days={days}
               onUpdateDay={handleUpdateDay}
               compensatorio={compensatorio}
+              compensatorioMode={compensatorioMode}
               onCompensatorioChange={setCompensatorio}
+              onCompensatorioModeChange={setCompensatorioMode}
               totalHorasDominicales={payroll.totalHorasDominicales}
               compensatorioError={payroll.compensatorioError}
+              overtimeDailyExceeded={payroll.overtimeDailyExceeded}
+              overtimeWeeklyExceeded={payroll.overtimeWeeklyExceeded}
             />
           </div>
 
@@ -229,7 +321,7 @@ export default function App() {
       <footer className="no-print border-t border-slate-200/80 bg-white mt-12">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 text-xs text-slate-500 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <p>
-            Cálculo estimado de carácter informativo. No incluye retención en la fuente, fondo de solidaridad pensional ni novedades adicionales.
+            Cálculo estimado de carácter informativo. Incluye salud, pensión y fondo de solidaridad pensional; no incluye retención en la fuente ni novedades adicionales.
           </p>
           <a
             href="https://github.com/acamalvarez/calculadora-salario"

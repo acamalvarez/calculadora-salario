@@ -101,7 +101,9 @@ export default function PayslipCard({ payroll, startDate, endDate }) {
 
             {payroll.compensatorio > 0 && (
               <tr>
-                <td className="py-2.5 text-slate-700">Ajuste horas con compensatorio</td>
+                <td className="py-2.5 text-slate-700">
+                  Ajuste compensatorio ({payroll.compensatorioMode === 'ocasional' ? 'Art. 180' : 'Art. 181'})
+                </td>
                 <td className="py-2.5 text-right text-rose-700 tabular-nums whitespace-nowrap">
                   -{formatHours(payroll.compensatorio)} h
                 </td>
@@ -134,7 +136,8 @@ export default function PayslipCard({ payroll, startDate, endDate }) {
 
             <tr className="bg-slate-50/80">
               <td colSpan={3} className="py-2 px-1 text-xs font-bold uppercase tracking-wider text-slate-600">
-                Deducciones (base {formatCOP(payroll.baseSalarial)})
+                Deducciones (IBC {formatCOP(payroll.ibc)}
+                {payroll.ibcCapped ? ' · tope 25 SMMLV' : ''})
               </td>
             </tr>
 
@@ -153,6 +156,18 @@ export default function PayslipCard({ payroll, startDate, endDate }) {
                 -{formatCOP(payroll.pension)}
               </td>
             </tr>
+
+            {payroll.fsp > 0 && (
+              <tr>
+                <td className="py-2.5 text-slate-700">Fondo de Solidaridad Pensional</td>
+                <td className="py-2.5 text-right text-slate-500 tabular-nums">
+                  {Number((payroll.fspRate * 100).toFixed(1))}%
+                </td>
+                <td className="py-2.5 text-right font-medium text-rose-700 tabular-nums whitespace-nowrap">
+                  -{formatCOP(payroll.fsp)}
+                </td>
+              </tr>
+            )}
 
             <tr className="bg-slate-50/60 font-semibold">
               <td colSpan={2} className="py-2.5 text-slate-800">

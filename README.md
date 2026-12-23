@@ -4,13 +4,14 @@ Aplicación web construida con **React, Vite y Tailwind CSS** que calcula en tie
 
 ## Características
 
-- **Festivos de Colombia dinámicos con nombre:** Calcula automáticamente los 18 festivos oficiales de cualquier año según la Ley 51 de 1983 (*Ley Emiliani*) y el Domingo de Pascua, resaltando cada festivo y domingo en el calendario.
+- **Festivos de Colombia dinámicos con nombre:** Calcula automáticamente los festivos oficiales de cualquier año según la Ley 51 de 1983 (*Ley Emiliani*), el Domingo de Pascua y la **Ley 2578 de 2026** (19 festivos desde 2026, incluyendo el Día de la Virgen de Chiquinquirá), resaltando cada festivo y domingo en el calendario.
 - **Reglas laborales vigentes por fecha:**
-  - **Reducción gradual de jornada (Ley 2101 de 2021):** Ajusta automáticamente el divisor mensual (`240` → `235` → `230` → `220` → `210` horas/mes desde el 15 de julio de 2026) y la jornada ordinaria diaria (`7` h/día en semana L–S de 6 días o `8` h/día en semana L–V de 5 días).
+  - **SMMLV y auxilio de transporte por año (`2023–2027`):** Ajusta automáticamente los valores legales y el tope de 2 SMMLV según el año de la quincena seleccionada.
+  - **Reducción gradual de jornada (Ley 2101 de 2021):** Ajusta automáticamente el divisor mensual (`240` → `235` → `230` → `220` → `210` horas/mes desde el 15 de julio de 2026), el límite semanal (`48` → `42` h/sem), la jornada ordinaria diaria (`7` h/día L–S, `8` h/día L–V o jornada flexible L–V hasta `9` h/día) y alerta si se superan los topes legales de horas extras (`2` h/día o `12` h/sem, Ley 50 de 1990 Art. 22).
   - **Jornada nocturna (Ley 2466 de 2025, Art. 10):** Aplica recargo nocturno desde las **7:00 p. m.** a partir del 25 de diciembre de 2025 (y desde las 9:00 p. m. para fechas anteriores).
-  - **Recargo dominical y festivo gradual (Ley 2466 de 2025, Art. 14):** Aplica el incremento progresivo (`75%` → `80%` desde julio 2025 → `90%` desde julio 2026 → `100%` desde julio 2027).
-- **Turnos rápidos y horario en bloques de 30 min:** Incluye presets de *Oficina (L–V, 08:00–17:00 con 1 h de almuerzo)*, *Mañana*, *Tarde* y *Noche*, opciones para descansar domingos/festivos y sábados, y edición día por día con hora de inicio, hora de fin (con soporte de cruce de medianoche `+1d`) y pausa de almuerzo no remunerada (CST Art. 167).
-- **Desprendible de pago en tiempo real:** Muestra salario básico (mes comercial de 30 días / 15 días por quincena), recargos, horas extras, ajuste por compensatorio, auxilio de transporte, salud (4%), pensión (4%), neto estimado en COP, copia de resumen en texto plano e impresión/PDF.
+  - **Recargo dominical y festivo gradual (Ley 2466 de 2025, Art. 14):** Aplica el incremento progresivo (`75%` → `80%` desde julio 2025 → `90%` desde julio 2026 → `100%` desde julio 2027) y soporta ajuste por compensatorio habitual (CST Art. 181) u ocasional (CST Art. 180).
+- **Turnos rápidos y horario en bloques de 30 min:** Incluye presets de *Oficina (L–V, 08:00–17:00 con 1 h de almuerzo)*, *Mañana*, *Tarde* y *Noche*, opciones inmediatas para descansar domingos/festivos y sábados (con horas extras automáticas si se labora un sábado en jornada L–V), y edición día por día con cruce de medianoche (`+1d`) y pausa de almuerzo no remunerada (CST Art. 167).
+- **Desprendible de pago en tiempo real:** Muestra salario básico (mes comercial de 30 días / 15 días por quincena), recargos, horas extras, ajuste por compensatorio, auxilio de transporte, salud (4%), pensión (4%), Fondo de Solidaridad Pensional progresivo (`≥ 4 SMMLV`, `1%–2%`), tope IBC de `25 SMMLV`, neto estimado en COP, copia de resumen en texto plano e impresión/PDF.
 
 ## Desarrollo local
 
@@ -62,7 +63,7 @@ Para activarlo en tu repositorio:
 
 ## Nota
 
-El cálculo es una estimación informativa basada en las reglas generales del CST y no sustituye la liquidación oficial de nómina (no incluye retención en la fuente, fondo de solidaridad pensional, incapacidades ni bonificaciones extralegales).
+El cálculo es una estimación informativa basada en las reglas generales del CST (incluye salud, pensión y fondo de solidaridad pensional) y no sustituye la liquidación oficial de nómina (no incluye retención en la fuente, incapacidades ni bonificaciones extralegales).
 
 ## Licencia
 

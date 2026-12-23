@@ -4,10 +4,13 @@ import { formatHalfHour, normalizeHalfHour } from '../lib/payroll.js';
 export default function ShiftPresets({
   skipRestDays,
   skipSaturdays,
+  flexibleSchedule,
   ordinaryHoursPerDay,
+  weeklyMaxHours,
   activePreset,
   onToggleSkipRestDays,
   onToggleSkipSaturdays,
+  onToggleFlexibleSchedule,
   onApplyPreset,
   onClearAll,
 }) {
@@ -120,7 +123,7 @@ export default function ShiftPresets({
             onChange={(e) => onToggleSkipRestDays(e.target.checked)}
             className="h-4 w-4 rounded border-slate-300 text-sky-700 focus-visible:outline-2 focus-visible:outline-sky-700 focus-visible:outline-offset-2"
           />
-          <span>Descansar domingos y festivos al aplicar turno rápido</span>
+          <span>Descansar domingos y festivos</span>
         </label>
 
         <label className="inline-flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
@@ -133,9 +136,27 @@ export default function ShiftPresets({
           />
           <span>
             Descansar sábados{' '}
-            <span className="text-xs text-slate-500">(jornada L–V · 8 h ordinarias/día)</span>
+            <span className="text-xs text-slate-500">(jornada L–V · sábados laborados cuentan como extra)</span>
           </span>
         </label>
+
+        {skipSaturdays && (
+          <label className="ml-6 inline-flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
+            <input
+              id="flexibleSchedule"
+              type="checkbox"
+              checked={flexibleSchedule}
+              onChange={(e) => onToggleFlexibleSchedule(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 text-sky-700 focus-visible:outline-2 focus-visible:outline-sky-700 focus-visible:outline-offset-2"
+            />
+            <span>
+              Jornada flexible L–V{' '}
+              <span className="text-xs text-slate-500">
+                (hasta 9 h/día sin extra dentro de {weeklyMaxHours} h/sem, CST Art. 161)
+              </span>
+            </span>
+          </label>
+        )}
       </fieldset>
     </section>
   );

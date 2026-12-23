@@ -31,10 +31,17 @@ export default function DayScheduleTable({
   days,
   onUpdateDay,
   compensatorio,
+  compensatorioMode,
   onCompensatorioChange,
+  onCompensatorioModeChange,
   totalHorasDominicales,
   compensatorioError,
+  overtimeDailyExceeded = [],
+  overtimeWeeklyExceeded = [],
 }) {
+  const hasOvertimeCapWarning =
+    overtimeDailyExceeded.length > 0 || overtimeWeeklyExceeded.length > 0;
+
   return (
     <section
       aria-labelledby="schedule-heading"
@@ -206,7 +213,26 @@ export default function DayScheduleTable({
         })}
       </div>
 
-      <div className="mt-5 pt-5 border-t border-slate-200/80">
+      {hasOvertimeCapWarning && (
+        <p
+          role="status"
+          className="mt-4 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"
+        >
+          Aviso legal (Ley 50 de 1990, Art. 22): El tope máximo de horas extras es de 2 h/día y 12 h/semana.{' '}
+          {overtimeDailyExceeded.length > 0 && (
+            <span>
+              Días con más de 2 h extras: {overtimeDailyExceeded.length}.{' '}
+            </span>
+          )}
+          {overtimeWeeklyExceeded.length > 0 && (
+            <span>
+              Semanas con más de 12 h extras: {overtimeWeeklyExceeded.length}.
+            </span>
+          )}
+        </p>
+      )}
+
+      <div className="mt-5 pt-5 border-t border-slate-200/80 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <label
@@ -220,24 +246,38 @@ export default function DayScheduleTable({
               <strong className="text-slate-700">{formatHours(totalHorasDominicales)} h</strong>.
             </p>
           </div>
-          <input
-            id="compensatorioValue"
-            type="number"
-            min="0"
-            max={totalHorasDominicales}
-            step="0.5"
-            value={compensatorio}
-            aria-invalid={Boolean(compensatorioError)}
-            aria-describedby={compensatorioError ? 'compensatorio-error' : undefined}
-            onChange={(e) => onCompensatorioChange(e.target.value)}
-            className="w-full sm:w-28 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 tabular-nums focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none"
-          />
+          <div className="flex items-center gap-2">
+            <label htmlFor="compensatorioMode" className="sr-only">
+              Tipo de descanso compensatorio
+            </label>
+            <select
+              id="compensatorioMode"
+              value={compensatorioMode}
+              onChange={(e) => onCompensatorioModeChange(e.target.value)}
+              className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs sm:text-sm text-slate-800 focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none"
+            >
+              <option value="habitual">Habitual (Art. 181 · conserva recargo)</option>
+              <option value="ocasional">Ocasional (Art. 180 · reemplaza recargo)</option>
+            </select>
+            <input
+              id="compensatorioValue"
+              type="number"
+              min="0"
+              max={totalHorasDominicales}
+              step="0.5"
+              value={compensatorio}
+              aria-invalid={Boolean(compensatorioError)}
+              aria-describedby={compensatorioError ? 'compensatorio-error' : undefined}
+              onChange={(e) => onCompensatorioChange(e.target.value)}
+              className="w-24 sm:w-24 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none"
+            />
+          </div>
         </div>
         {compensatorioError && (
           <p
             id="compensatorio-error"
             role="alert"
-            className="mt-2 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"
+            className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"
           >
             {compensatorioError}
           </p>
