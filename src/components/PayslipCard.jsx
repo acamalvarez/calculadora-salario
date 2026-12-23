@@ -104,12 +104,48 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
             <tr>
               <td className="py-2.5 text-slate-700">Salario básico quincenal</td>
               <td className="py-2.5 text-right text-slate-500 tabular-nums whitespace-nowrap">
-                {payroll.diasQuincena} días
+                {payroll.diasBasicoOrdinario ?? payroll.diasQuincena} días
               </td>
               <td className="py-2.5 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
                 {formatCOP(payroll.pagoDias)}
               </td>
             </tr>
+
+            {payroll.pagoIncapEps > 0 && (
+              <tr>
+                <td className="py-2.5 text-slate-700">Incapacidad EPS (66,67%)</td>
+                <td className="py-2.5 text-right text-slate-500 tabular-nums whitespace-nowrap">
+                  {payroll.novedades.incapacidadEps} días
+                </td>
+                <td className="py-2.5 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                  {formatCOP(payroll.pagoIncapEps)}
+                </td>
+              </tr>
+            )}
+
+            {payroll.pagoIncapArl > 0 && (
+              <tr>
+                <td className="py-2.5 text-slate-700">Incapacidad ARL (100%)</td>
+                <td className="py-2.5 text-right text-slate-500 tabular-nums whitespace-nowrap">
+                  {payroll.novedades.incapacidadArl} días
+                </td>
+                <td className="py-2.5 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                  {formatCOP(payroll.pagoIncapArl)}
+                </td>
+              </tr>
+            )}
+
+            {payroll.pagoVacaciones > 0 && (
+              <tr>
+                <td className="py-2.5 text-slate-700">Vacaciones</td>
+                <td className="py-2.5 text-right text-slate-500 tabular-nums whitespace-nowrap">
+                  {payroll.novedades.vacaciones} días
+                </td>
+                <td className="py-2.5 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                  {formatCOP(payroll.pagoVacaciones)}
+                </td>
+              </tr>
+            )}
 
             {Object.entries(HOUR_CATEGORY_LABELS).map(([key, label]) => {
               const count = payroll.sumTotalTipoHora[key];
@@ -145,7 +181,7 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
               <tr>
                 <td className="py-2.5 text-slate-700">Auxilio de transporte</td>
                 <td className="py-2.5 text-right text-slate-500 tabular-nums whitespace-nowrap">
-                  {payroll.diasQuincena} días
+                  {payroll.diasTransporte ?? payroll.diasQuincena} días
                 </td>
                 <td className="py-2.5 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
                   {formatCOP(payroll.pagoDiasTransporte)}

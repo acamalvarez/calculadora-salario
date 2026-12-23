@@ -15,8 +15,6 @@ import {
   esHoraNocturna,
   getCostHours,
   getFspRate,
-  listHours,
-  classifyHour,
   listWorkedSlots,
   classifySlots,
   getDiasQuincena,
@@ -24,6 +22,8 @@ import {
   buildInitialDays,
   applyRotational2x2x2,
   calculatePayroll,
+  ARL_RISK_RATES,
+  calculateBenefitsAndEmployerCost,
   formatCOP,
   formatCOPInput,
   parseCOPInput,
@@ -105,22 +105,22 @@ test('Ley 2466 de 2025 night shift window and Sunday/holiday surcharge schedule'
   assert.equal(getCostHours(new Date(2027, 6, 1)).extra_dominical_nocturna, 2.75);
 });
 
-test('classifyHour classifies daytime, night, overtime, and midnight-crossing holiday shifts', () => {
-  const tueShift = listHours(new Date(2026, 7, 4, 18), 9);
-  const classifiedTue = classifyHour(tueShift);
-  assert.equal(classifiedTue[0], 'ordinaria');
-  assert.equal(classifiedTue[1], 'recargo_nocturno');
-  assert.equal(classifiedTue[6], 'recargo_nocturno');
-  assert.equal(classifiedTue[7], 'extra_nocturna');
-  assert.equal(classifiedTue[8], 'extra_nocturna');
+test('classifySlots classifies daytime, night, overtime, and midnight-crossing holiday shifts', () => {
+  const tueSlots = listWorkedSlots(new Date(2026, 7, 4), 18, 9, 0);
+  const classifiedTue = classifySlots(tueSlots);
+  assert.equal(classifiedTue[0], 'ordinaria'); // 18:00
+  assert.equal(classifiedTue[2], 'recargo_nocturno'); // 19:00
+  assert.equal(classifiedTue[13], 'recargo_nocturno'); // 00:30 (7th hour)
+  assert.equal(classifiedTue[14], 'extra_nocturna'); // 01:00 (8th hour)
+  assert.equal(classifiedTue[17], 'extra_nocturna'); // 02:30 (9th hour)
 
-  const satToSun = listHours(new Date(2026, 7, 1, 20), 8);
-  const classifiedSat = classifyHour(satToSun);
-  assert.equal(classifiedSat[0], 'recargo_nocturno');
-  assert.equal(classifiedSat[3], 'recargo_nocturno');
-  assert.equal(classifiedSat[4], 'dominical_nocturna');
-  assert.equal(classifiedSat[6], 'dominical_nocturna');
-  assert.equal(classifiedSat[7], 'extra_dominical_nocturna');
+  const satToSunSlots = listWorkedSlots(new Date(2026, 7, 1), 20, 8, 0);
+  const classifiedSat = classifySlots(satToSunSlots);
+  assert.equal(classifiedSat[0], 'recargo_nocturno'); // Sat 20:00
+  assert.equal(classifiedSat[7], 'recargo_nocturno'); // Sat 23:30
+  assert.equal(classifiedSat[8], 'dominical_nocturna'); // Sun 00:00
+  assert.equal(classifiedSat[13], 'dominical_nocturna'); // Sun 02:30
+  assert.equal(classifiedSat[14], 'extra_dominical_nocturna'); // Sun 03:00
 });
 
 test('getDiasQuincena enforces 30-day commercial payroll month', () => {
@@ -532,4 +532,106 @@ test('URL state serialization round-trips core settings and custom day overrides
   const restoredTue = restored.days.find((d) => d.date === '2026-08-04');
   assert.equal(restoredTue.endHour, 19);
   assert.equal(restoredTue.numHours, 10);
+});
+
+test('novedades adjust basic pay, transport days, EPS 66.67% floor, and URL round-trip', () => {
+  const days = buildInitialDays('2026-08-01', { skipSundaysAndHolidays: true, startHour: 6 });
+
+  // 1 SMMLV worker with 3 days EPS sick leave: floor keeps EPS day at 1 SMMLV/30, 0 transport on those 3 days
+  const smmlvEps = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2026,
+    days,
+    novedades: { incapacidadEps: 3 },
+  });
+  assert.equal(smmlvEps.diasBasicoOrdinario, 12);
+  assert.equal(smmlvEps.diasTransporte, 12);
+  assert.equal(Math.round(smmlvEps.pagoIncapEps), Math.round((SMMLV_2026 / 30) * 3));
+  assert.equal(
+    Math.round(smmlvEps.pagoDiasTransporte),
+    Math.round((AUXILIO_TRANSPORTE_2026 / 30) * 12)
+  );
+
+  // Higher salary (3,000,000) with 2 days unpaid absence + 3 days EPS (66.67%) + 1 day ARL (100%)
+  const mixed = calculatePayroll({
+    salaryMonth: 3000000,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2026,
+    days,
+    novedades: { ausenciaNoRemunerada: 2, incapacidadEps: 3, incapacidadArl: 1 },
+  });
+  assert.equal(mixed.novedadesError, null);
+  assert.equal(mixed.diasBasicoOrdinario, 9);
+  assert.equal(mixed.diasTransporte, 9);
+  assert.equal(Math.round(mixed.pagoDias), 900000);
+  assert.equal(Math.round(mixed.pagoIncapEps), 200000); // 3 * 100,000 * 2/3
+  assert.equal(Math.round(mixed.pagoIncapArl), 100000);
+
+  // Exceeding 15 commercial days returns validation error
+  const invalidNov = calculatePayroll({
+    salaryMonth: 3000000,
+    auxilioTransporteMonth: 0,
+    days,
+    novedades: { vacaciones: 16 },
+  });
+  assert.ok(invalidNov.novedadesError);
+
+  // URL round-trip preserves novedades
+  const query = serializeStateToParams({
+    salaryMonth: '3000000',
+    auxilioTransporte: '0',
+    startDate: '2026-08-01',
+    activePreset: 'morning',
+    skipRestDays: true,
+    skipSaturdays: false,
+    flexibleSchedule: false,
+    compensatorio: '0',
+    compensatorioMode: 'habitual',
+    novedades: { ausenciaNoRemunerada: 1, incapacidadEps: 2, incapacidadArl: 0, vacaciones: 3 },
+    days,
+  });
+  const restored = deserializeStateFromParams(`?${query}`);
+  assert.deepEqual(restored.novedades, {
+    ausenciaNoRemunerada: 1,
+    incapacidadEps: 2,
+    incapacidadArl: 0,
+    vacaciones: 3,
+  });
+});
+
+test('calculateBenefitsAndEmployerCost computes prestaciones, CST Art. 192 vacaciones base, and Art. 114-1 E.T. exoneration', () => {
+  const days = buildInitialDays('2026-08-01', { skipSundaysAndHolidays: true, startHour: 6 });
+
+  // Under 10 SMMLV with exoneration -> Salud empleador, SENA, ICBF = 0
+  const lowPayroll = calculatePayroll({
+    salaryMonth: 2000000,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2026,
+    days,
+  });
+  const lowCost = calculateBenefitsAndEmployerCost(lowPayroll, { arlRiskClass: 1, exonerated: true });
+  assert.equal(lowCost.appliesExoneration, true);
+  assert.equal(lowCost.aportesEmpleador.salud, 0);
+  assert.equal(lowCost.aportesEmpleador.sena, 0);
+  assert.equal(lowCost.aportesEmpleador.icbf, 0);
+  assert.equal(Math.round(lowCost.aportesEmpleador.pension), 120000); // 12% of 1,000,000
+  assert.equal(Math.round(lowCost.aportesEmpleador.caja), 40000); // 4% of 1,000,000
+  assert.equal(
+    Math.round(lowCost.aportesEmpleador.arl),
+    Math.round(1000000 * ARL_RISK_RATES[1].rate)
+  );
+  // Vacaciones excludes transport allowance (1,000,000 / 24)
+  assert.equal(Math.round(lowCost.prestaciones.vacaciones), Math.round(1000000 / 24));
+  // Prima & Cesantías include transport allowance
+  assert.equal(Math.round(lowCost.prestaciones.prima), Math.round(lowPayroll.totalDevengado / 12));
+
+  // >= 10 SMMLV -> Exoneration does not apply even if exonerated=true
+  const highPayroll = calculatePayroll({
+    salaryMonth: 12 * SMMLV_2026,
+    auxilioTransporteMonth: 0,
+    days,
+  });
+  const highCost = calculateBenefitsAndEmployerCost(highPayroll, { arlRiskClass: 3, exonerated: true });
+  assert.equal(highCost.appliesExoneration, false);
+  assert.ok(highCost.aportesEmpleador.salud > 0);
+  assert.ok(highCost.aportesEmpleador.sena > 0);
+  assert.ok(highCost.aportesEmpleador.icbf > 0);
 });

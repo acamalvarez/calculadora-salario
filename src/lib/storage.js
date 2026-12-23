@@ -85,6 +85,13 @@ function applyDayOverrides(baseDays, overridesStr) {
   return next;
 }
 
+export const EMPTY_NOVEDADES = {
+  ausenciaNoRemunerada: 0,
+  incapacidadEps: 0,
+  incapacidadArl: 0,
+  vacaciones: 0,
+};
+
 export function serializeStateToParams(state) {
   const params = new URLSearchParams();
   if (state.salaryMonth) params.set('s', String(state.salaryMonth));
@@ -99,6 +106,17 @@ export function serializeStateToParams(state) {
   if (Number(state.compensatorio) > 0) {
     params.set('c', String(state.compensatorio));
     params.set('cm', state.compensatorioMode === 'ocasional' ? 'ocasional' : 'habitual');
+  }
+
+  const nov = state.novedades || EMPTY_NOVEDADES;
+  const novTuple = [
+    Number(nov.ausenciaNoRemunerada) || 0,
+    Number(nov.incapacidadEps) || 0,
+    Number(nov.incapacidadArl) || 0,
+    Number(nov.vacaciones) || 0,
+  ];
+  if (novTuple.some((n) => n > 0)) {
+    params.set('n', novTuple.join(':'));
   }
 
   if (Array.isArray(state.days) && state.startDate) {
@@ -140,6 +158,15 @@ export function deserializeStateFromParams(searchStr) {
   });
   const days = applyDayOverrides(baseDays, params.get('o'));
 
+  const novRaw = params.get('n');
+  const novParts = novRaw ? novRaw.split(':').map((v) => Math.max(0, Math.floor(Number(v) || 0))) : [];
+  const novedades = {
+    ausenciaNoRemunerada: novParts[0] || 0,
+    incapacidadEps: novParts[1] || 0,
+    incapacidadArl: novParts[2] || 0,
+    vacaciones: novParts[3] || 0,
+  };
+
   return {
     salaryMonth: params.get('s') ?? '',
     auxilioTransporte: params.get('a') ?? '0',
@@ -150,6 +177,7 @@ export function deserializeStateFromParams(searchStr) {
     flexibleSchedule,
     compensatorio: params.get('c') ?? '0',
     compensatorioMode: params.get('cm') === 'ocasional' ? 'ocasional' : 'habitual',
+    novedades,
     days,
   };
 }
@@ -171,7 +199,10 @@ export function loadStateFromStorage() {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.days)) return null;
     if (!parsed.startDate || !/^\d{4}-\d{2}-\d{2}$/.test(parsed.startDate)) return null;
-    return parsed;
+    return {
+      ...parsed,
+      novedades: { ...EMPTY_NOVEDADES, ...(parsed.novedades || {}) },
+    };
   } catch {
     return null;
   }

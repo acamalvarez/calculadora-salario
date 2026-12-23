@@ -33,6 +33,26 @@
   font-variant-numeric: tabular-nums;
 }
 
+.disclosure-card > summary::-webkit-details-marker {
+  display: none;
+}
+
+.disclosure-card::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+
+.disclosure-card:not([open])::details-content {
+  block-size: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .disclosure-card::details-content {
+    transition: block-size 0.25s ease-in-out, content-visibility 0.25s ease-in-out allow-discrete;
+  }
+}
+
 @media print {
   body {
     background: #ffffff !important;

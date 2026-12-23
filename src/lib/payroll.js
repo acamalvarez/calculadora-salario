@@ -369,44 +369,6 @@ export function buildInitialDays(
   });
 }
 
-export function listHours(startHourDate, numHours) {
-  const hoursMap = {};
-  const year = startHourDate.getFullYear();
-  const month = startHourDate.getMonth();
-  const day = startHourDate.getDate();
-  const hour = startHourDate.getHours();
-  const minute = startHourDate.getMinutes();
-
-  for (let i = 0; i < numHours; i++) {
-    hoursMap[i] = new Date(year, month, day, hour + i, minute);
-  }
-  return hoursMap;
-}
-
-export function classifyHour(hourDatelist, { workWeekDays = 6 } = {}) {
-  const listTipoHora = {};
-  for (const [key, value] of Object.entries(hourDatelist)) {
-    const domingo = esDomingo(value);
-    const horaNoche = esHoraNocturna(value);
-    const horasOrdinariasDia = getHorasOrdinariasDia(value, workWeekDays);
-
-    let horaTipo;
-    if (Number(key) < horasOrdinariasDia) {
-      if (!horaNoche && !domingo) horaTipo = 'ordinaria';
-      else if (horaNoche && !domingo) horaTipo = 'recargo_nocturno';
-      else if (!horaNoche && domingo) horaTipo = 'dominical_diurna';
-      else horaTipo = 'dominical_nocturna';
-    } else {
-      if (!horaNoche && !domingo) horaTipo = 'extra_diurna';
-      else if (horaNoche && !domingo) horaTipo = 'extra_nocturna';
-      else if (!horaNoche && domingo) horaTipo = 'extra_dominical_diurna';
-      else horaTipo = 'extra_dominical_nocturna';
-    }
-    listTipoHora[key] = horaTipo;
-  }
-  return listTipoHora;
-}
-
 // Genera bloques trabajados de 30 minutos omitiendo la pausa no remunerada (CST Art. 167)
 // en el punto medio del turno para preservar con exactitud los cruces nocturnos (19:00) y de medianoche.
 export function listWorkedSlots(dateObj, startHour, elapsedHours, lunchHours = 0) {
@@ -489,6 +451,7 @@ export function calculatePayroll({
   compensatorioMode = 'habitual',
   workWeekDays = 6,
   flexibleSchedule = false,
+  novedades = {},
 }) {
   const safeSalary = Number.isFinite(salaryMonth) && salaryMonth > 0 ? salaryMonth : 0;
   const safeAuxilio = Number.isFinite(auxilioTransporteMonth) && auxilioTransporteMonth > 0 ? auxilioTransporteMonth : 0;
@@ -657,8 +620,36 @@ export function calculatePayroll({
   const salaryHour = safeSalary / horasMensuales;
   const auxilioTransporteDia = safeAuxilio / 30;
 
-  const pagoDias = salaryDay * diasQuincena;
-  const pagoDiasTransporte = auxilioTransporteDia * diasQuincena;
+  // Novedades del periodo (ausencias no remuneradas, incapacidades EPS/ARL, vacaciones)
+  const rawAusencia = Math.max(0, Math.floor(Number(novedades?.ausenciaNoRemunerada) || 0));
+  const rawIncapEps = Math.max(0, Math.floor(Number(novedades?.incapacidadEps) || 0));
+  const rawIncapArl = Math.max(0, Math.floor(Number(novedades?.incapacidadArl) || 0));
+  const rawVacaciones = Math.max(0, Math.floor(Number(novedades?.vacaciones) || 0));
+  const totalNovedadesRaw = rawAusencia + rawIncapEps + rawIncapArl + rawVacaciones;
+
+  let novedadesError = null;
+  if (totalNovedadesRaw > diasQuincena) {
+    novedadesError = `El total de días de novedades (${totalNovedadesRaw}) no puede superar los días comerciales de la quincena (${diasQuincena}).`;
+  }
+
+  const diasAusencia = novedadesError ? 0 : rawAusencia;
+  const diasIncapEps = novedadesError ? 0 : rawIncapEps;
+  const diasIncapArl = novedadesError ? 0 : rawIncapArl;
+  const diasVacaciones = novedadesError ? 0 : rawVacaciones;
+  const totalNovedadesDias = diasAusencia + diasIncapEps + diasIncapArl + diasVacaciones;
+
+  const diasBasicoOrdinario = Math.max(0, diasQuincena - totalNovedadesDias);
+  const diasTransporte = diasBasicoOrdinario;
+
+  // Incapacidad EPS: 66.67% del salario diario, con piso legal de 1 SMMLV/30 (Sentencia C-543/2007)
+  const smmlvDia = smmlv / 30;
+  const incapEpsDia = safeSalary > 0 ? Math.max(salaryDay * (2 / 3), Math.min(salaryDay, smmlvDia)) : 0;
+
+  const pagoDias = salaryDay * diasBasicoOrdinario;
+  const pagoIncapEps = incapEpsDia * diasIncapEps;
+  const pagoIncapArl = salaryDay * diasIncapArl;
+  const pagoVacaciones = salaryDay * diasVacaciones;
+  const pagoDiasTransporte = auxilioTransporteDia * diasTransporte;
 
   const appliedCompensatorio = compensatorioError ? 0 : safeCompensatorio;
   let compensatorioHourValue = salaryHour;
@@ -669,17 +660,19 @@ export function calculatePayroll({
         : sundayBaseRateWeightedSum / sundayHoursCount;
   }
   const valorHorasCompensatorio = appliedCompensatorio * compensatorioHourValue;
-  const baseSalarial = pagoHoras + pagoDias - valorHorasCompensatorio;
+  const baseSalarial =
+    pagoHoras + pagoDias + pagoIncapEps + pagoIncapArl + pagoVacaciones - valorHorasCompensatorio;
   const totalDevengado = baseSalarial + pagoDiasTransporte;
 
   // Tope IBC 25 SMMLV (Ley 797 de 2003 Art. 5) y Fondo de Solidaridad Pensional (>= 4 SMMLV)
-  const maxIbcPeriod = diasQuincena > 0 ? ((25 * smmlv) / 30) * diasQuincena : 0;
+  const diasCotizados = Math.max(0, diasQuincena - diasAusencia);
+  const maxIbcPeriod = diasCotizados > 0 ? ((25 * smmlv) / 30) * diasCotizados : 0;
   const ibc =
     maxIbcPeriod > 0
       ? Math.min(Math.max(0, baseSalarial), maxIbcPeriod)
       : Math.max(0, baseSalarial);
   const ibcCapped = maxIbcPeriod > 0 && baseSalarial > maxIbcPeriod;
-  const monthlyEquivalentIbc = diasQuincena > 0 ? (ibc / diasQuincena) * 30 : 0;
+  const monthlyEquivalentIbc = diasCotizados > 0 ? (ibc / diasCotizados) * 30 : 0;
   const fspRate = getFspRate(monthlyEquivalentIbc, smmlv);
 
   const salud = ibc * 0.04;
@@ -695,6 +688,9 @@ export function calculatePayroll({
     pagoHoras,
     totalHorasDominicales,
     diasQuincena,
+    diasBasicoOrdinario,
+    diasTransporte,
+    diasCotizados,
     horasMensuales,
     horasSemanales,
     ordinaryHoursPerDay,
@@ -702,13 +698,24 @@ export function calculatePayroll({
     flexibleSchedule: safeFlexible,
     salaryHour,
     pagoDias,
+    pagoIncapEps,
+    pagoIncapArl,
+    pagoVacaciones,
     pagoDiasTransporte,
+    novedades: {
+      ausenciaNoRemunerada: diasAusencia,
+      incapacidadEps: diasIncapEps,
+      incapacidadArl: diasIncapArl,
+      vacaciones: diasVacaciones,
+    },
+    novedadesError,
     compensatorio: appliedCompensatorio,
     compensatorioMode: safeCompensatorioMode,
     valorHorasCompensatorio,
     baseSalarial,
     ibc,
     ibcCapped,
+    monthlyEquivalentIbc,
     totalDevengado,
     salud,
     pension,
@@ -726,6 +733,75 @@ export function calculatePayroll({
     hasOvertimeCapWarning: overtimeDailyExceeded.length > 0 || overtimeWeeklyExceeded.length > 0,
     recargoDominicalPercent: Math.round(getRecargoDominical(referenceDate) * 100),
     nightStartHour: getNightStartHour(referenceDate),
+  };
+}
+
+export const ARL_RISK_RATES = {
+  1: { label: 'Riesgo I (0,522%)', rate: 0.00522 },
+  2: { label: 'Riesgo II (1,044%)', rate: 0.01044 },
+  3: { label: 'Riesgo III (2,436%)', rate: 0.02436 },
+  4: { label: 'Riesgo IV (4,350%)', rate: 0.0435 },
+  5: { label: 'Riesgo V (6,960%)', rate: 0.0696 },
+};
+
+// Provisión quincenal de prestaciones sociales y costo total empleador (CST + Art. 114-1 E.T.)
+export function calculateBenefitsAndEmployerCost(
+  payroll,
+  { arlRiskClass = 1, exonerated = true } = {}
+) {
+  const safeRisk = ARL_RISK_RATES[arlRiskClass] ? arlRiskClass : 1;
+  const arlRate = ARL_RISK_RATES[safeRisk].rate;
+  const ibc = Math.max(0, payroll.ibc || 0);
+  const totalDevengado = Math.max(0, payroll.totalDevengado || 0);
+
+  // Prestaciones sociales (CST Arts. 192, 249, 306)
+  // Vacaciones excluyen horas extras, dominicales/festivos y auxilio de transporte (CST Art. 192)
+  const baseVacaciones = Math.max(
+    0,
+    (payroll.pagoDias || 0) +
+      (payroll.pagoVacaciones || 0) +
+      (payroll.pagoPorTipoHora?.recargo_nocturno || 0)
+  );
+  const prima = totalDevengado / 12;
+  const cesantias = totalDevengado / 12;
+  const interesesCesantias = cesantias * 0.12;
+  const vacaciones = baseVacaciones / 24;
+  const totalPrestaciones = prima + cesantias + interesesCesantias + vacaciones;
+
+  // Aportes empleador (Exoneración Art. 114-1 E.T. aplica cuando salario/IBC mensual < 10 SMMLV)
+  const appliesExoneration =
+    Boolean(exonerated) && (payroll.monthlyEquivalentIbc || 0) < 10 * (payroll.smmlv || SMMLV_2026);
+  const saludEmpleador = appliesExoneration ? 0 : ibc * 0.085;
+  const pensionEmpleador = ibc * 0.12;
+  const arl = ibc * arlRate;
+  const caja = ibc * 0.04;
+  const sena = appliesExoneration ? 0 : ibc * 0.02;
+  const icbf = appliesExoneration ? 0 : ibc * 0.03;
+  const totalAportesEmpleador = saludEmpleador + pensionEmpleador + arl + caja + sena + icbf;
+
+  const costoTotalEmpresa = totalDevengado + totalAportesEmpleador + totalPrestaciones;
+
+  return {
+    arlRiskClass: safeRisk,
+    arlRate,
+    appliesExoneration,
+    prestaciones: {
+      prima,
+      cesantias,
+      interesesCesantias,
+      vacaciones,
+      total: totalPrestaciones,
+    },
+    aportesEmpleador: {
+      salud: saludEmpleador,
+      pension: pensionEmpleador,
+      arl,
+      caja,
+      sena,
+      icbf,
+      total: totalAportesEmpleador,
+    },
+    costoTotalEmpresa,
   };
 }
 
@@ -784,13 +860,31 @@ export function formatCOP(amount) {
 }
 
 export function buildPlainTextSummary(payroll, startDate, endDate) {
+  const diasBasico = payroll.diasBasicoOrdinario ?? payroll.diasQuincena;
+  const diasTransp = payroll.diasTransporte ?? payroll.diasQuincena;
   const lines = [
     `Desprendible estimado (${startDate} a ${endDate})`,
     `Divisor: ${payroll.horasMensuales} h/mes · Valor hora: ${formatCOP(payroll.salaryHour)}`,
     '',
     'DEVENGADO:',
-    `- Salario básico (${payroll.diasQuincena} días): ${formatCOP(payroll.pagoDias)}`,
+    `- Salario básico (${diasBasico} días): ${formatCOP(payroll.pagoDias)}`,
   ];
+
+  if (payroll.pagoIncapEps > 0) {
+    lines.push(
+      `- Incapacidad EPS (${payroll.novedades.incapacidadEps} días): ${formatCOP(payroll.pagoIncapEps)}`
+    );
+  }
+  if (payroll.pagoIncapArl > 0) {
+    lines.push(
+      `- Incapacidad ARL (${payroll.novedades.incapacidadArl} días): ${formatCOP(payroll.pagoIncapArl)}`
+    );
+  }
+  if (payroll.pagoVacaciones > 0) {
+    lines.push(
+      `- Vacaciones (${payroll.novedades.vacaciones} días): ${formatCOP(payroll.pagoVacaciones)}`
+    );
+  }
 
   for (const [key, label] of Object.entries(HOUR_CATEGORY_LABELS)) {
     const count = payroll.sumTotalTipoHora[key];
@@ -808,7 +902,7 @@ export function buildPlainTextSummary(payroll, startDate, endDate) {
   }
 
   if (payroll.pagoDiasTransporte > 0) {
-    lines.push(`- Auxilio de transporte (${payroll.diasQuincena} días): ${formatCOP(payroll.pagoDiasTransporte)}`);
+    lines.push(`- Auxilio de transporte (${diasTransp} días): ${formatCOP(payroll.pagoDiasTransporte)}`);
   }
 
   lines.push(`Total devengado: ${formatCOP(payroll.totalDevengado)}`);
