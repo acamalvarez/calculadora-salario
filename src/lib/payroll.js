@@ -1,4 +1,12 @@
 export const LEGAL_VALUES_BY_YEAR = {
+  2015: { smmlv: 644350, auxilioTransporte: 74000 },
+  2016: { smmlv: 689455, auxilioTransporte: 77700 },
+  2017: { smmlv: 737717, auxilioTransporte: 83140 },
+  2018: { smmlv: 781242, auxilioTransporte: 88211 },
+  2019: { smmlv: 828116, auxilioTransporte: 97032 },
+  2020: { smmlv: 877803, auxilioTransporte: 102854 },
+  2021: { smmlv: 908526, auxilioTransporte: 106454 },
+  2022: { smmlv: 1000000, auxilioTransporte: 117172 },
   2023: { smmlv: 1160000, auxilioTransporte: 140606 },
   2024: { smmlv: 1300000, auxilioTransporte: 162000 },
   2025: { smmlv: 1423500, auxilioTransporte: 200000 },
@@ -18,6 +26,8 @@ export function getLegalValuesForDate(date = new Date()) {
   const clampedYear = Math.min(Math.max(safeYear, years[0]), years[years.length - 1]);
   return {
     year: clampedYear,
+    requestedYear: safeYear,
+    isClamped: safeYear !== clampedYear,
     ...LEGAL_VALUES_BY_YEAR[clampedYear],
   };
 }
@@ -231,8 +241,12 @@ export function getHorasOrdinariasDia(date, workWeekDays = 6, flexibleSchedule =
   return convertDate(date) >= '2026-07-15' ? 7 : 8;
 }
 
+// Inicio de jornada nocturna: 22:00 (Ley 789/2002) → 21:00 (Ley 1846/2017) → 19:00 (Ley 2466/2025)
 export function getNightStartHour(date) {
-  return convertDate(date) >= '2025-12-25' ? 19 : 21;
+  const dateStr = convertDate(date);
+  if (dateStr >= '2025-12-25') return 19;
+  if (dateStr >= '2017-07-18') return 21;
+  return 22;
 }
 
 // Jornada nocturna según CST Art. 160 / Ley 2466 de 2025
@@ -726,6 +740,8 @@ export function calculatePayroll({
     smmlv,
     auxilioTransporteLegal,
     legalValuesYear: legalValues.year,
+    requestedYear: legalValues.requestedYear,
+    legalValuesClamped: legalValues.isClamped,
     exceedsTwoSmmlv: safeAuxilio > 0 && safeSalary > 2 * smmlv,
     compensatorioError,
     overtimeDailyExceeded,

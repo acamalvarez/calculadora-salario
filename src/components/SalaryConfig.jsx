@@ -206,6 +206,12 @@ export default function SalaryConfig({
           </div>
         </div>
 
+        {payroll.legalValuesClamped && (
+          <p className="mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            Nota: Para el año {payroll.requestedYear} no hay SMMLV oficial registrado en la tabla (2015–2027); se usa {payroll.legalValuesYear} como referencia para los topes legales.
+          </p>
+        )}
+
         <dl className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-y-3 gap-x-2 rounded-xl bg-slate-50 border border-slate-200/70 p-3 text-center">
           <div>
             <dt className="text-[11px] font-medium text-slate-500">Divisor legal</dt>

@@ -89,7 +89,10 @@ test('Ley 2101 de 2021 monthly hour divisor and ordinary daily hours transitions
   assert.equal(getHorasOrdinariasDia(new Date(2026, 6, 15)), 7);
 });
 
-test('Ley 2466 de 2025 night shift window and Sunday/holiday surcharge schedule', () => {
+test('Ley 1846 de 2017 and Ley 2466 de 2025 night shift windows and Sunday/holiday surcharge schedule', () => {
+  assert.equal(esHoraNocturna(new Date(2017, 6, 17, 21)), false);
+  assert.equal(esHoraNocturna(new Date(2017, 6, 17, 22)), true);
+  assert.equal(esHoraNocturna(new Date(2017, 6, 18, 21)), true);
   assert.equal(esHoraNocturna(new Date(2025, 11, 24, 19)), false);
   assert.equal(esHoraNocturna(new Date(2025, 11, 24, 21)), true);
   assert.equal(esHoraNocturna(new Date(2025, 11, 25, 18)), false);
@@ -308,20 +311,45 @@ test('overnight 30-min shift crossing Saturday into Sunday classifies slots and 
   assert.equal(Math.round(res.valorHorasCompensatorio), 25000);
 });
 
-test('getLegalValuesForDate resolves 2023–2027 SMMLV and auxilio de transporte dynamically', () => {
+test('getLegalValuesForDate resolves 2015–2027 SMMLV and auxilio de transporte dynamically', () => {
+  assert.deepEqual(getLegalValuesForDate(new Date(2015, 0, 15)), {
+    year: 2015,
+    requestedYear: 2015,
+    isClamped: false,
+    smmlv: 644350,
+    auxilioTransporte: 74000,
+  });
+  assert.deepEqual(getLegalValuesForDate(new Date(2022, 5, 1)), {
+    year: 2022,
+    requestedYear: 2022,
+    isClamped: false,
+    smmlv: 1000000,
+    auxilioTransporte: 117172,
+  });
   assert.deepEqual(getLegalValuesForDate(new Date(2026, 5, 1)), {
     year: 2026,
+    requestedYear: 2026,
+    isClamped: false,
     smmlv: SMMLV_2026,
     auxilioTransporte: AUXILIO_TRANSPORTE_2026,
   });
   assert.deepEqual(getLegalValuesForDate(new Date(2027, 0, 1)), {
     year: 2027,
+    requestedYear: 2027,
+    isClamped: false,
     smmlv: SMMLV_2027,
     auxilioTransporte: AUXILIO_TRANSPORTE_2027,
   });
   // Clamping for out-of-range years
-  assert.equal(getLegalValuesForDate(new Date(2020, 0, 1)).year, 2023);
-  assert.equal(getLegalValuesForDate(new Date(2030, 0, 1)).year, 2027);
+  const pre2015 = getLegalValuesForDate(new Date(2014, 0, 1));
+  assert.equal(pre2015.year, 2015);
+  assert.equal(pre2015.requestedYear, 2014);
+  assert.equal(pre2015.isClamped, true);
+
+  const post2027 = getLegalValuesForDate(new Date(2030, 0, 1));
+  assert.equal(post2027.year, 2027);
+  assert.equal(post2027.requestedYear, 2030);
+  assert.equal(post2027.isClamped, true);
 
   // 2 SMMLV threshold uses 2027 SMMLV in 2027 (3,600,000 <= 2 * 1,927,746 = 3,855,492)
   const days2027 = buildInitialDays('2027-01-01', { skipSundaysAndHolidays: true, startHour: 6 });
@@ -331,6 +359,7 @@ test('getLegalValuesForDate resolves 2023–2027 SMMLV and auxilio de transporte
     days: days2027,
   });
   assert.equal(res2027.legalValuesYear, 2027);
+  assert.equal(res2027.legalValuesClamped, false);
   assert.equal(res2027.exceedsTwoSmmlv, false);
 });
 
