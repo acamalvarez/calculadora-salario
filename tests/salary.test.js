@@ -3,13 +3,18 @@ import assert from 'node:assert/strict';
 import {
   SMMLV_2026,
   AUXILIO_TRANSPORTE_2026,
+  SMMLV_2027,
+  AUXILIO_TRANSPORTE_2027,
+  getLegalValuesForDate,
   getColombianHolidays,
   getHolidayName,
   esDomingo,
+  getHorasSemanales,
   getHorasMensuales,
   getHorasOrdinariasDia,
   esHoraNocturna,
   getCostHours,
+  getFspRate,
   listHours,
   classifyHour,
   listWorkedSlots,
@@ -26,7 +31,7 @@ import {
   buildPlainTextSummary,
 } from '../src/lib/payroll.js';
 
-test('getColombianHolidays computes all 18 official holidays for 2021, 2026, and 2027', () => {
+test('getColombianHolidays computes 18 holidays through 2025 and 19 holidays from 2026 (Ley 2578 de 2026)', () => {
   const expected2021 = [
     '2021-01-01', '2021-01-11', '2021-03-22', '2021-04-01', '2021-04-02', '2021-05-01',
     '2021-05-17', '2021-06-07', '2021-06-14', '2021-07-05', '2021-07-20', '2021-08-07',
@@ -36,17 +41,21 @@ test('getColombianHolidays computes all 18 official holidays for 2021, 2026, and
 
   const expected2026 = [
     '2026-01-01', '2026-01-12', '2026-03-23', '2026-04-02', '2026-04-03', '2026-05-01',
-    '2026-05-18', '2026-06-08', '2026-06-15', '2026-06-29', '2026-07-20', '2026-08-07',
-    '2026-08-17', '2026-10-12', '2026-11-02', '2026-11-16', '2026-12-08', '2026-12-25',
+    '2026-05-18', '2026-06-08', '2026-06-15', '2026-06-29', '2026-07-13', '2026-07-20',
+    '2026-08-07', '2026-08-17', '2026-10-12', '2026-11-02', '2026-11-16', '2026-12-08',
+    '2026-12-25',
   ];
   assert.deepEqual(Array.from(getColombianHolidays(2026)).sort(), expected2026);
+  assert.equal(getHolidayName(new Date(2026, 6, 13)), 'Virgen de Chiquinquirá');
 
   const expected2027 = [
     '2027-01-01', '2027-01-11', '2027-03-22', '2027-03-25', '2027-03-26', '2027-05-01',
-    '2027-05-10', '2027-05-31', '2027-06-07', '2027-07-05', '2027-07-20', '2027-08-07',
-    '2027-08-16', '2027-10-18', '2027-11-01', '2027-11-15', '2027-12-08', '2027-12-25',
+    '2027-05-10', '2027-05-31', '2027-06-07', '2027-07-05', '2027-07-12', '2027-07-20',
+    '2027-08-07', '2027-08-16', '2027-10-18', '2027-11-01', '2027-11-15', '2027-12-08',
+    '2027-12-25',
   ];
   assert.deepEqual(Array.from(getColombianHolidays(2027)).sort(), expected2027);
+  assert.equal(getHolidayName(new Date(2027, 6, 12)), 'Virgen de Chiquinquirá');
 });
 
 test('getHolidayName and esDomingo identify named holidays and Sundays', () => {
@@ -288,4 +297,150 @@ test('overnight 30-min shift crossing Saturday into Sunday classifies slots and 
   assert.equal(res.compensatorio, 2.5);
   assert.equal(res.compensatorioError, null);
   assert.equal(Math.round(res.valorHorasCompensatorio), 25000);
+});
+
+test('getLegalValuesForDate resolves 2023–2027 SMMLV and auxilio de transporte dynamically', () => {
+  assert.deepEqual(getLegalValuesForDate(new Date(2026, 5, 1)), {
+    year: 2026,
+    smmlv: SMMLV_2026,
+    auxilioTransporte: AUXILIO_TRANSPORTE_2026,
+  });
+  assert.deepEqual(getLegalValuesForDate(new Date(2027, 0, 1)), {
+    year: 2027,
+    smmlv: SMMLV_2027,
+    auxilioTransporte: AUXILIO_TRANSPORTE_2027,
+  });
+  // Clamping for out-of-range years
+  assert.equal(getLegalValuesForDate(new Date(2020, 0, 1)).year, 2023);
+  assert.equal(getLegalValuesForDate(new Date(2030, 0, 1)).year, 2027);
+
+  // 2 SMMLV threshold uses 2027 SMMLV in 2027 (3,600,000 <= 2 * 1,927,746 = 3,855,492)
+  const days2027 = buildInitialDays('2027-01-01', { skipSundaysAndHolidays: true, startHour: 6 });
+  const res2027 = calculatePayroll({
+    salaryMonth: 3600000,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2027,
+    days: days2027,
+  });
+  assert.equal(res2027.legalValuesYear, 2027);
+  assert.equal(res2027.exceedsTwoSmmlv, false);
+});
+
+test('working an extra Saturday in L–V schedule pays overtime instead of $0', () => {
+  // Saturday 2026-08-01 worked 08:00–14:00 (6 h) under L–V (5-day) schedule
+  const res = calculatePayroll({
+    salaryMonth: 2100000,
+    auxilioTransporteMonth: 0,
+    workWeekDays: 5,
+    days: [{ date: '2026-08-01', worked: true, startHour: 8, endHour: 14, lunchHours: 0 }],
+  });
+  assert.equal(res.sumTotalTipoHora.ordinaria, 0);
+  assert.equal(res.sumTotalTipoHora.extra_diurna, 6);
+  // 6 h * 10,000 * 1.25 = 75,000
+  assert.equal(Math.round(res.pagoPorTipoHora.extra_diurna), 75000);
+  assert.equal(res.hasOvertimeCapWarning, true);
+  assert.equal(res.overtimeDailyExceeded.length, 1);
+});
+
+test('flexible L–V schedule allows up to 9 h/day within 42 h/week and converts excess to overtime', () => {
+  assert.equal(getHorasSemanales(new Date(2026, 7, 3)), 42);
+  assert.equal(getHorasOrdinariasDia(new Date(2026, 7, 3), 5, true), 9);
+
+  // Mon–Thu 8.5 h + Fri 8 h = 42 h -> 0 overtime
+  const week42 = calculatePayroll({
+    salaryMonth: 2100000,
+    auxilioTransporteMonth: 0,
+    workWeekDays: 5,
+    flexibleSchedule: true,
+    days: [
+      { date: '2026-08-03', worked: true, startHour: 8, endHour: 17.5, lunchHours: 1 }, // 8.5 h
+      { date: '2026-08-04', worked: true, startHour: 8, endHour: 17.5, lunchHours: 1 }, // 8.5 h
+      { date: '2026-08-05', worked: true, startHour: 8, endHour: 17.5, lunchHours: 1 }, // 8.5 h
+      { date: '2026-08-06', worked: true, startHour: 8, endHour: 17.5, lunchHours: 1 }, // 8.5 h
+      { date: '2026-08-10', worked: false, startHour: 8, endHour: 17, lunchHours: 1 },
+    ],
+  });
+  assert.equal(week42.sumTotalTipoHora.ordinaria, 34);
+  assert.equal(week42.sumTotalTipoHora.extra_diurna, 0);
+
+  // Mon–Fri 9 h each = 45 h -> 42 h ordinary + 3 h extra_diurna on Friday (exceeds 2 h/day cap)
+  const week45 = calculatePayroll({
+    salaryMonth: 2100000,
+    auxilioTransporteMonth: 0,
+    workWeekDays: 5,
+    flexibleSchedule: true,
+    days: [
+      { date: '2026-08-10', worked: true, startHour: 8, endHour: 18, lunchHours: 1 }, // Mon 9 h
+      { date: '2026-08-11', worked: true, startHour: 8, endHour: 18, lunchHours: 1 }, // Tue 9 h
+      { date: '2026-08-12', worked: true, startHour: 8, endHour: 18, lunchHours: 1 }, // Wed 9 h
+      { date: '2026-08-13', worked: true, startHour: 8, endHour: 18, lunchHours: 1 }, // Thu 9 h
+      { date: '2026-08-14', worked: true, startHour: 8, endHour: 18, lunchHours: 1 }, // Fri 9 h -> 6 ord + 3 extra
+    ],
+  });
+  assert.equal(week45.sumTotalTipoHora.ordinaria, 42);
+  assert.equal(week45.sumTotalTipoHora.extra_diurna, 3);
+  assert.equal(week45.overtimeDailyExceeded.length, 1);
+  assert.equal(week45.overtimeDailyExceeded[0].date, '2026-08-14');
+});
+
+test('FSP progressive brackets and 25 SMMLV IBC cap apply accurately', () => {
+  assert.equal(getFspRate(3.9 * SMMLV_2026, SMMLV_2026), 0);
+  assert.equal(getFspRate(4 * SMMLV_2026, SMMLV_2026), 0.01);
+  assert.equal(getFspRate(16 * SMMLV_2026, SMMLV_2026), 0.012);
+  assert.equal(getFspRate(17 * SMMLV_2026, SMMLV_2026), 0.014);
+  assert.equal(getFspRate(18 * SMMLV_2026, SMMLV_2026), 0.016);
+  assert.equal(getFspRate(19 * SMMLV_2026, SMMLV_2026), 0.018);
+  assert.equal(getFspRate(20 * SMMLV_2026, SMMLV_2026), 0.02);
+
+  const days = buildInitialDays('2026-08-01', { skipSundaysAndHolidays: true, startHour: 6 });
+
+  // 5 SMMLV -> 1% FSP on quincena IBC
+  const midSalary = 5 * SMMLV_2026;
+  const resMid = calculatePayroll({
+    salaryMonth: midSalary,
+    auxilioTransporteMonth: 0,
+    days,
+  });
+  assert.equal(resMid.ibcCapped, false);
+  assert.equal(resMid.fspRate, 0.01);
+  assert.equal(Math.round(resMid.fsp), Math.round((midSalary / 2) * 0.01));
+
+  // 30 SMMLV -> IBC capped at 25 SMMLV / 2, FSP at 2%
+  const highSalary = 30 * SMMLV_2026;
+  const resHigh = calculatePayroll({
+    salaryMonth: highSalary,
+    auxilioTransporteMonth: 0,
+    days,
+  });
+  const expectedMaxIbc = (25 * SMMLV_2026) / 2;
+  assert.equal(resHigh.ibcCapped, true);
+  assert.equal(Math.round(resHigh.ibc), Math.round(expectedMaxIbc));
+  assert.equal(resHigh.fspRate, 0.02);
+  assert.equal(Math.round(resHigh.salud), Math.round(expectedMaxIbc * 0.04));
+  assert.equal(Math.round(resHigh.fsp), Math.round(expectedMaxIbc * 0.02));
+
+  const summary = buildPlainTextSummary(resHigh, days[0].date, days[days.length - 1].date);
+  assert.ok(summary.includes('IBC tope 25 SMMLV'));
+  assert.ok(summary.includes('Fondo de Solidaridad Pensional (2%)'));
+});
+
+test('compensatorio distinguishes Art. 181 habitual vs Art. 180 ocasional modes', () => {
+  // Sunday 2026-08-02 08:00–15:00 (7 h dominical_diurna, recargo 90%, hourRate = 10,000)
+  // pagoHoras = 7 * 10,000 * 1.90 = 133,000
+  const baseInput = {
+    salaryMonth: 2100000,
+    auxilioTransporteMonth: 0,
+    workWeekDays: 6,
+    compensatorio: 7,
+    days: [{ date: '2026-08-02', worked: true, startHour: 8, endHour: 15, lunchHours: 0 }],
+  };
+
+  // Habitual (Art. 181): subtracts 1.0x (70,000), leaving 0.90x surcharge (63,000)
+  const habitual = calculatePayroll({ ...baseInput, compensatorioMode: 'habitual' });
+  assert.equal(Math.round(habitual.valorHorasCompensatorio), 70000);
+  assert.equal(Math.round(habitual.pagoHoras - habitual.valorHorasCompensatorio), 63000);
+
+  // Ocasional (Art. 180): subtracts 1.90x (133,000), leaving 0 surcharge
+  const ocasional = calculatePayroll({ ...baseInput, compensatorioMode: 'ocasional' });
+  assert.equal(Math.round(ocasional.valorHorasCompensatorio), 133000);
+  assert.equal(Math.round(ocasional.pagoHoras - ocasional.valorHorasCompensatorio), 0);
 });

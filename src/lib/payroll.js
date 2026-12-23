@@ -1,5 +1,26 @@
-export const SMMLV_2026 = 1750905;
-export const AUXILIO_TRANSPORTE_2026 = 249095;
+export const LEGAL_VALUES_BY_YEAR = {
+  2023: { smmlv: 1160000, auxilioTransporte: 140606 },
+  2024: { smmlv: 1300000, auxilioTransporte: 162000 },
+  2025: { smmlv: 1423500, auxilioTransporte: 200000 },
+  2026: { smmlv: 1750905, auxilioTransporte: 249095 },
+  2027: { smmlv: 1927746, auxilioTransporte: 294254 },
+};
+
+export const SMMLV_2026 = LEGAL_VALUES_BY_YEAR[2026].smmlv;
+export const AUXILIO_TRANSPORTE_2026 = LEGAL_VALUES_BY_YEAR[2026].auxilioTransporte;
+export const SMMLV_2027 = LEGAL_VALUES_BY_YEAR[2027].smmlv;
+export const AUXILIO_TRANSPORTE_2027 = LEGAL_VALUES_BY_YEAR[2027].auxilioTransporte;
+
+export function getLegalValuesForDate(date = new Date()) {
+  const year = date instanceof Date ? date.getFullYear() : Number(date);
+  const years = Object.keys(LEGAL_VALUES_BY_YEAR).map(Number).sort((a, b) => a - b);
+  const safeYear = Number.isFinite(year) ? year : years[years.length - 1];
+  const clampedYear = Math.min(Math.max(safeYear, years[0]), years[years.length - 1]);
+  return {
+    year: clampedYear,
+    ...LEGAL_VALUES_BY_YEAR[clampedYear],
+  };
+}
 
 export const HOUR_CATEGORY_LABELS = {
   recargo_nocturno: 'Recargo nocturno',
@@ -43,6 +64,11 @@ export function getInitialQuincenaDate(today = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
+export function getIsoWeekKey(date) {
+  const dayFromMonday = (date.getDay() + 6) % 7;
+  return convertDate(addDays(date, -dayFromMonday));
+}
+
 // Algoritmo gregoriano (Meeus/Jones/Butcher) para el Domingo de Pascua
 export function getEasterSunday(year) {
   const a = year % 19;
@@ -54,7 +80,7 @@ export function getEasterSunday(year) {
   const g = Math.floor((b - f + 1) / 3);
   const h = (19 * a + b - d - g + 15) % 30;
   const i = Math.floor(c / 4);
-  const k = c % 100 % 4;
+  const k = c % 4;
   const l = (32 + 2 * e + 2 * i - h - k) % 7;
   const m = Math.floor((a + 11 * h + 22 * l) / 451);
   const month = Math.floor((h + l - 7 * m + 114) / 31);
@@ -62,7 +88,9 @@ export function getEasterSunday(year) {
   return new Date(year, month - 1, day);
 }
 
-// Calcula los 18 festivos oficiales de Colombia con nombre (Ley 51 de 1983 - Ley Emiliani)
+// Calcula los festivos oficiales de Colombia con nombre:
+// 18 festivos hasta 2025 (Ley 51 de 1983 - Ley Emiliani) y 19 festivos desde 2026
+// con la incorporación del Día de la Virgen de Chiquinquirá (Ley 2578 de 2026, Art. 6).
 export function getColombianHolidaysMap(year) {
   if (festivosPorAnio.has(year)) {
     return festivosPorAnio.get(year);
@@ -82,6 +110,9 @@ export function getColombianHolidaysMap(year) {
     [moveToNextMonday(new Date(year, 0, 6)), 'Día de los Reyes Magos'],
     [moveToNextMonday(new Date(year, 2, 19)), 'Día de San José'],
     [moveToNextMonday(new Date(year, 5, 29)), 'San Pedro y San Pablo'],
+    ...(year >= 2026
+      ? [[moveToNextMonday(new Date(year, 6, 9)), 'Virgen de Chiquinquirá']]
+      : []),
     [moveToNextMonday(new Date(year, 7, 15)), 'Asunción de la Virgen'],
     [moveToNextMonday(new Date(year, 9, 12)), 'Día de la Raza'],
     [moveToNextMonday(new Date(year, 10, 1)), 'Todos los Santos'],
@@ -113,6 +144,16 @@ export function esDomingo(date) {
     return true;
   }
   return getColombianHolidaysMap(date.getFullYear()).has(convertDate(date));
+}
+
+// Jornada máxima semanal según reducción gradual (Ley 2101 de 2021)
+export function getHorasSemanales(date) {
+  const dateStr = convertDate(date);
+  if (dateStr >= '2026-07-15') return 42;
+  if (dateStr >= '2025-07-15') return 44;
+  if (dateStr >= '2024-07-15') return 46;
+  if (dateStr >= '2023-07-15') return 47;
+  return 48;
 }
 
 // Divisor mensual según reducción gradual de jornada (Ley 2101 de 2021)
@@ -182,9 +223,11 @@ export function getNetWorkedHours(day) {
 
 // Jornada diaria ordinaria base según Ley 2101 de 2021 y distribución semanal (CST Art. 161)
 // En semana de 6 días (L–S): 8 h hasta 14 jul 2026, 7 h desde 15 jul 2026 (6 × 7 = 42 h/sem).
-// En semana de 5 días (L–V): 8 h/día (5 × 8 = 40 h/sem, dentro del tope legal de 42 h/sem).
-export function getHorasOrdinariasDia(date, workWeekDays = 6) {
-  if (workWeekDays === 5) return 8;
+// En semana de 5 días (L–V): 8 h/día estándar (5 × 8 = 40 h/sem) o hasta 9 h/día con jornada flexible (máx. 42 h/sem).
+export function getHorasOrdinariasDia(date, workWeekDays = 6, flexibleSchedule = false) {
+  if (workWeekDays === 5) {
+    return flexibleSchedule ? 9 : 8;
+  }
   return convertDate(date) >= '2026-07-15' ? 7 : 8;
 }
 
@@ -221,6 +264,19 @@ export function getCostHours(date) {
     dominical_nocturna: +(1 + recargoDominical + 0.35).toFixed(2),
     extra_dominical_nocturna: +(1 + recargoDominical + 0.75).toFixed(2),
   };
+}
+
+// Fondo de Solidaridad Pensional (Ley 100 de 1993 Art. 27 / Ley 797 de 2003 Art. 8)
+export function getFspRate(monthlyIbc, smmlv) {
+  if (!Number.isFinite(monthlyIbc) || !Number.isFinite(smmlv) || smmlv <= 0) return 0;
+  const ratio = monthlyIbc / smmlv;
+  if (ratio < 4) return 0;
+  if (ratio < 16) return 0.01;
+  if (ratio < 17) return 0.012;
+  if (ratio < 18) return 0.014;
+  if (ratio < 19) return 0.016;
+  if (ratio < 20) return 0.018;
+  return 0.02;
 }
 
 // En nómina colombiana el mes comercial es de 30 días (15 días por quincena completa)
@@ -377,13 +433,32 @@ export function listWorkedSlots(dateObj, startHour, elapsedHours, lunchHours = 0
   return slots;
 }
 
-export function classifySlots(slotDates, { workWeekDays = 6 } = {}) {
+export function classifySlots(
+  slotDates,
+  {
+    workWeekDays = 6,
+    flexibleSchedule = false,
+    forceAllOvertime = false,
+    remainingWeeklyOrdinarySlots = Infinity,
+  } = {}
+) {
+  let remainingWeekly = remainingWeeklyOrdinarySlots;
+
   return slotDates.map((slotDate, index) => {
     const domingo = esDomingo(slotDate);
     const horaNoche = esHoraNocturna(slotDate);
-    const ordinarySlots = Math.round(getHorasOrdinariasDia(slotDate, workWeekDays) * 2);
+    const ordinarySlots = forceAllOvertime
+      ? 0
+      : Math.round(getHorasOrdinariasDia(slotDate, workWeekDays, flexibleSchedule) * 2);
 
-    if (index < ordinarySlots) {
+    const withinDailyLimit = index < ordinarySlots;
+    const withinWeeklyLimit = domingo || remainingWeekly > 0;
+    const isOrdinary = withinDailyLimit && withinWeeklyLimit;
+
+    if (isOrdinary) {
+      if (!domingo && Number.isFinite(remainingWeekly)) {
+        remainingWeekly -= 1;
+      }
       if (!horaNoche && !domingo) return 'ordinaria';
       if (horaNoche && !domingo) return 'recargo_nocturno';
       if (!horaNoche && domingo) return 'dominical_diurna';
@@ -397,17 +472,30 @@ export function classifySlots(slotDates, { workWeekDays = 6 } = {}) {
   });
 }
 
+function isOvertimeType(tipo) {
+  return (
+    tipo === 'extra_diurna' ||
+    tipo === 'extra_nocturna' ||
+    tipo === 'extra_dominical_diurna' ||
+    tipo === 'extra_dominical_nocturna'
+  );
+}
+
 export function calculatePayroll({
   salaryMonth,
   auxilioTransporteMonth,
   days,
   compensatorio = 0,
+  compensatorioMode = 'habitual',
   workWeekDays = 6,
+  flexibleSchedule = false,
 }) {
   const safeSalary = Number.isFinite(salaryMonth) && salaryMonth > 0 ? salaryMonth : 0;
   const safeAuxilio = Number.isFinite(auxilioTransporteMonth) && auxilioTransporteMonth > 0 ? auxilioTransporteMonth : 0;
   const safeCompensatorio = Number.isFinite(compensatorio) ? compensatorio : 0;
+  const safeCompensatorioMode = compensatorioMode === 'ocasional' ? 'ocasional' : 'habitual';
   const safeWorkWeekDays = workWeekDays === 5 ? 5 : 6;
+  const safeFlexible = safeWorkWeekDays === 5 && Boolean(flexibleSchedule);
 
   const sumTotalTipoHora = {
     ordinaria: 0,
@@ -431,6 +519,13 @@ export function calculatePayroll({
   };
 
   let pagoHoras = 0;
+  let sundayBaseRateWeightedSum = 0;
+  let sundayFullFactorWeightedSum = 0;
+  let sundayHoursCount = 0;
+
+  const weeklyOrdinarySlotsUsed = new Map();
+  const weeklyOvertimeHours = new Map();
+  const overtimeDailyExceeded = [];
 
   for (const item of days) {
     if (item.worked === false) continue;
@@ -454,19 +549,71 @@ export function calculatePayroll({
     const workedSlots = listWorkedSlots(parsedDate, startHour, elapsedHours, lunchHours);
     if (workedSlots.length === 0) continue;
 
-    const classified = classifySlots(workedSlots, { workWeekDays: safeWorkWeekDays });
+    // En jornada pactada L–V (5 días), trabajar un sábado no festivo excede la jornada semanal ordinaria
+    const isUnscheduledSaturday =
+      safeWorkWeekDays === 5 && parsedDate.getDay() === 6 && !esDomingo(parsedDate);
+
+    const weekKey = getIsoWeekKey(parsedDate);
+    const weeklyMaxSlots = getHorasSemanales(parsedDate) * 2;
+    const usedThisWeek = weeklyOrdinarySlotsUsed.get(weekKey) || 0;
+    const remainingWeeklyOrdinarySlots = safeFlexible
+      ? Math.max(0, weeklyMaxSlots - usedThisWeek)
+      : Infinity;
+
+    const classified = classifySlots(workedSlots, {
+      workWeekDays: safeWorkWeekDays,
+      flexibleSchedule: safeFlexible,
+      forceAllOvertime: isUnscheduledSaturday,
+      remainingWeeklyOrdinarySlots,
+    });
+
+    let dayOvertimeHours = 0;
+    let dayNonRestOrdinarySlots = 0;
 
     for (let i = 0; i < classified.length; i++) {
       const tipo = classified[i];
+      const slotDate = workedSlots[i];
       sumTotalTipoHora[tipo] += SLOT_HOURS;
+
+      if (tipo === 'ordinaria' || tipo === 'recargo_nocturno') {
+        dayNonRestOrdinarySlots += 1;
+      }
+
+      if (isOvertimeType(tipo)) {
+        dayOvertimeHours += SLOT_HOURS;
+      }
+
       if (tipo !== 'ordinaria') {
-        const slotDate = workedSlots[i];
         const factor = getCostHours(slotDate)[tipo];
         const hourRate = safeSalary / getHorasMensuales(slotDate);
         const amount = hourRate * factor * SLOT_HOURS;
         pagoPorTipoHora[tipo] += amount;
         pagoHoras += amount;
+
+        if (tipo === 'dominical_diurna' || tipo === 'dominical_nocturna') {
+          sundayBaseRateWeightedSum += hourRate * SLOT_HOURS;
+          sundayFullFactorWeightedSum += hourRate * (1 + getRecargoDominical(slotDate)) * SLOT_HOURS;
+          sundayHoursCount += SLOT_HOURS;
+        }
       }
+    }
+
+    if (dayNonRestOrdinarySlots > 0) {
+      weeklyOrdinarySlotsUsed.set(weekKey, usedThisWeek + dayNonRestOrdinarySlots);
+    }
+
+    if (dayOvertimeHours > 0) {
+      weeklyOvertimeHours.set(weekKey, (weeklyOvertimeHours.get(weekKey) || 0) + dayOvertimeHours);
+      if (dayOvertimeHours > 2) {
+        overtimeDailyExceeded.push({ date: item.date, hours: roundToHalf(dayOvertimeHours) });
+      }
+    }
+  }
+
+  const overtimeWeeklyExceeded = [];
+  for (const [weekStart, hours] of weeklyOvertimeHours.entries()) {
+    if (hours > 12) {
+      overtimeWeeklyExceeded.push({ weekStart, hours: roundToHalf(hours) });
     }
   }
 
@@ -480,9 +627,13 @@ export function calculatePayroll({
   }
 
   const referenceDate = days.length > 0 ? convertInputDate(days[0].date) : new Date();
+  const legalValues = getLegalValuesForDate(referenceDate);
+  const smmlv = legalValues.smmlv;
+  const auxilioTransporteLegal = legalValues.auxilioTransporte;
   const diasQuincena = days.length > 0 ? getDiasQuincena(referenceDate) : 0;
   const horasMensuales = getHorasMensuales(referenceDate);
-  const ordinaryHoursPerDay = getHorasOrdinariasDia(referenceDate, safeWorkWeekDays);
+  const horasSemanales = getHorasSemanales(referenceDate);
+  const ordinaryHoursPerDay = getHorasOrdinariasDia(referenceDate, safeWorkWeekDays, safeFlexible);
   const salaryDay = safeSalary / 30;
   const salaryHour = safeSalary / horasMensuales;
   const auxilioTransporteDia = safeAuxilio / 30;
@@ -491,12 +642,31 @@ export function calculatePayroll({
   const pagoDiasTransporte = auxilioTransporteDia * diasQuincena;
 
   const appliedCompensatorio = compensatorioError ? 0 : safeCompensatorio;
-  const valorHorasCompensatorio = appliedCompensatorio * salaryHour;
+  let compensatorioHourValue = salaryHour;
+  if (sundayHoursCount > 0) {
+    compensatorioHourValue =
+      safeCompensatorioMode === 'ocasional'
+        ? sundayFullFactorWeightedSum / sundayHoursCount
+        : sundayBaseRateWeightedSum / sundayHoursCount;
+  }
+  const valorHorasCompensatorio = appliedCompensatorio * compensatorioHourValue;
   const baseSalarial = pagoHoras + pagoDias - valorHorasCompensatorio;
   const totalDevengado = baseSalarial + pagoDiasTransporte;
-  const salud = baseSalarial * 0.04;
-  const pension = baseSalarial * 0.04;
-  const totalDeducciones = salud + pension;
+
+  // Tope IBC 25 SMMLV (Ley 797 de 2003 Art. 5) y Fondo de Solidaridad Pensional (>= 4 SMMLV)
+  const maxIbcPeriod = diasQuincena > 0 ? ((25 * smmlv) / 30) * diasQuincena : 0;
+  const ibc =
+    maxIbcPeriod > 0
+      ? Math.min(Math.max(0, baseSalarial), maxIbcPeriod)
+      : Math.max(0, baseSalarial);
+  const ibcCapped = maxIbcPeriod > 0 && baseSalarial > maxIbcPeriod;
+  const monthlyEquivalentIbc = diasQuincena > 0 ? (ibc / diasQuincena) * 30 : 0;
+  const fspRate = getFspRate(monthlyEquivalentIbc, smmlv);
+
+  const salud = ibc * 0.04;
+  const pension = ibc * 0.04;
+  const fsp = ibc * fspRate;
+  const totalDeducciones = salud + pension + fsp;
   const salarioTotal = baseSalarial - totalDeducciones + pagoDiasTransporte;
 
   return {
@@ -506,21 +676,34 @@ export function calculatePayroll({
     totalHorasDominicales,
     diasQuincena,
     horasMensuales,
+    horasSemanales,
     ordinaryHoursPerDay,
     workWeekDays: safeWorkWeekDays,
+    flexibleSchedule: safeFlexible,
     salaryHour,
     pagoDias,
     pagoDiasTransporte,
     compensatorio: appliedCompensatorio,
+    compensatorioMode: safeCompensatorioMode,
     valorHorasCompensatorio,
     baseSalarial,
+    ibc,
+    ibcCapped,
     totalDevengado,
     salud,
     pension,
+    fspRate,
+    fsp,
     totalDeducciones,
     salarioTotal,
-    exceedsTwoSmmlv: safeAuxilio > 0 && safeSalary > 2 * SMMLV_2026,
+    smmlv,
+    auxilioTransporteLegal,
+    legalValuesYear: legalValues.year,
+    exceedsTwoSmmlv: safeAuxilio > 0 && safeSalary > 2 * smmlv,
     compensatorioError,
+    overtimeDailyExceeded,
+    overtimeWeeklyExceeded,
+    hasOvertimeCapWarning: overtimeDailyExceeded.length > 0 || overtimeWeeklyExceeded.length > 0,
     recargoDominicalPercent: Math.round(getRecargoDominical(referenceDate) * 100),
     nightStartHour: getNightStartHour(referenceDate),
   };
@@ -551,7 +734,11 @@ export function buildPlainTextSummary(payroll, startDate, endDate) {
   }
 
   if (payroll.compensatorio > 0) {
-    lines.push(`- Ajuste compensatorio (-${formatHours(payroll.compensatorio)} h): -${formatCOP(payroll.valorHorasCompensatorio)}`);
+    const modeLabel =
+      payroll.compensatorioMode === 'ocasional' ? 'ocasional, Art. 180' : 'habitual, Art. 181';
+    lines.push(
+      `- Ajuste compensatorio (${modeLabel}, -${formatHours(payroll.compensatorio)} h): -${formatCOP(payroll.valorHorasCompensatorio)}`
+    );
   }
 
   if (payroll.pagoDiasTransporte > 0) {
@@ -560,9 +747,15 @@ export function buildPlainTextSummary(payroll, startDate, endDate) {
 
   lines.push(`Total devengado: ${formatCOP(payroll.totalDevengado)}`);
   lines.push('');
-  lines.push('DEDUCCIONES:');
+  lines.push(
+    `DEDUCCIONES${payroll.ibcCapped ? ' (IBC tope 25 SMMLV)' : ''}:`
+  );
   lines.push(`- Salud (4%): -${formatCOP(payroll.salud)}`);
   lines.push(`- Pensión (4%): -${formatCOP(payroll.pension)}`);
+  if (payroll.fsp > 0) {
+    const fspPct = Number((payroll.fspRate * 100).toFixed(1));
+    lines.push(`- Fondo de Solidaridad Pensional (${fspPct}%): -${formatCOP(payroll.fsp)}`);
+  }
   lines.push(`Total deducciones: -${formatCOP(payroll.totalDeducciones)}`);
   lines.push('');
   lines.push(`NETO A PAGAR ESTIMADO: ${formatCOP(payroll.salarioTotal)}`);
