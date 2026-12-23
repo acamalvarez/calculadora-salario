@@ -1,14 +1,18 @@
 import { useState } from 'react';
-import { Copy, Check, Printer } from 'lucide-react';
+import { Copy, Check, Printer, Share2 } from 'lucide-react';
 import {
   HOUR_CATEGORY_LABELS,
   formatCOP,
+  formatHalfHour,
   formatHours,
+  getNetWorkedHours,
+  crossesMidnight,
   buildPlainTextSummary,
 } from '../lib/payroll.js';
 
-export default function PayslipCard({ payroll, startDate, endDate }) {
+export default function PayslipCard({ payroll, startDate, endDate, days = [], onGetShareUrl }) {
   const [copied, setCopied] = useState(false);
+  const [shared, setShared] = useState(false);
 
   async function handleCopy() {
     const summary = buildPlainTextSummary(payroll, startDate, endDate);
@@ -17,27 +21,51 @@ export default function PayslipCard({ payroll, startDate, endDate }) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Fallback if clipboard API is unavailable
       setCopied(false);
     }
   }
 
+  async function handleShare() {
+    if (!onGetShareUrl) return;
+    const url = onGetShareUrl();
+    try {
+      await navigator.clipboard.writeText(url);
+      setShared(true);
+      setTimeout(() => setShared(false), 2000);
+    } catch {
+      setShared(false);
+    }
+  }
+
+  const workedDays = days.filter((d) => d.worked !== false && getNetWorkedHours(d) > 0);
+
   return (
     <aside
+      id="payslip-section"
       aria-labelledby="payslip-heading"
       className="print-only-full bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden"
     >
-      <div className="bg-slate-900 text-white px-6 py-5">
-        <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
+      <div className="hidden print:block px-6 pt-5 pb-3 border-b border-slate-200">
+        <p className="text-base font-extrabold text-slate-900">
+          Calculadora de Salario Quincenal · Colombia
+        </p>
+        <p className="text-xs text-slate-500">
+          Desprendible estimado ({startDate} a {endDate}) · CST, Ley 2101 de 2021 y Ley 2466 de 2025
+        </p>
+      </div>
+
+      <div className="bg-slate-900 text-white px-6 py-5 print:bg-white print:text-slate-900 print:border-b print:border-slate-200">
+        <p className="text-xs font-medium uppercase tracking-wider text-slate-400 print:text-slate-500">
           Neto a pagar estimado
         </p>
         <p
           id="net-salary-display"
+          aria-live="polite"
           className="mt-1 text-3xl sm:text-4xl font-extrabold tracking-tight tabular-nums"
         >
           {formatCOP(payroll.salarioTotal)}
         </p>
-        <p className="mt-2 text-xs text-slate-300 tabular-nums">
+        <p className="mt-2 text-xs text-slate-300 print:text-slate-600 tabular-nums">
           Periodo: {startDate} a {endDate} · {payroll.diasQuincena} días comerciales
         </p>
       </div>
@@ -60,17 +88,17 @@ export default function PayslipCard({ payroll, startDate, endDate }) {
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-200">
-              <th className="pb-2">Concepto</th>
-              <th className="pb-2 text-right">Cant.</th>
-              <th className="pb-2 text-right">Valor</th>
+              <th scope="col" className="pb-2">Concepto</th>
+              <th scope="col" className="pb-2 text-right">Cant.</th>
+              <th scope="col" className="pb-2 text-right">Valor</th>
             </tr>
           </thead>
 
           <tbody className="divide-y divide-slate-100">
             <tr className="bg-slate-50/80">
-              <td colSpan={3} className="py-2 px-1 text-xs font-bold uppercase tracking-wider text-slate-600">
+              <th scope="colgroup" colSpan={3} className="text-left py-2 px-1 text-xs font-bold uppercase tracking-wider text-slate-600">
                 Devengado
-              </td>
+              </th>
             </tr>
 
             <tr>
@@ -135,10 +163,10 @@ export default function PayslipCard({ payroll, startDate, endDate }) {
             </tr>
 
             <tr className="bg-slate-50/80">
-              <td colSpan={3} className="py-2 px-1 text-xs font-bold uppercase tracking-wider text-slate-600">
+              <th scope="colgroup" colSpan={3} className="text-left py-2 px-1 text-xs font-bold uppercase tracking-wider text-slate-600">
                 Deducciones (IBC {formatCOP(payroll.ibc)}
                 {payroll.ibcCapped ? ' · tope 25 SMMLV' : ''})
-              </td>
+              </th>
             </tr>
 
             <tr>
@@ -180,12 +208,55 @@ export default function PayslipCard({ payroll, startDate, endDate }) {
           </tbody>
         </table>
 
-        <div className="no-print mt-5 pt-4 border-t border-slate-100 flex gap-2.5">
+        {workedDays.length > 0 && (
+          <div className="hidden print:block mt-6 pt-4 border-t border-slate-200">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
+              Detalle de turnos laborados ({workedDays.length} días)
+            </h3>
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-left text-slate-500 border-b border-slate-200">
+                  <th scope="col" className="py-1">Fecha</th>
+                  <th scope="col" className="py-1">Horario</th>
+                  <th scope="col" className="py-1 text-right">Alm.</th>
+                  <th scope="col" className="py-1 text-right">Neto</th>
+                  <th scope="col" className="py-1 text-right">Recargos / Extras</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 tabular-nums">
+                {workedDays.map((day) => {
+                  const bd = payroll.dayBreakdowns?.[day.date];
+                  const nextDayTag = crossesMidnight(day.startHour, day.endHour) ? ' (+1d)' : '';
+                  return (
+                    <tr key={day.date}>
+                      <td className="py-1 text-slate-700">
+                        {day.date}
+                        {day.holidayName ? ` · ${day.holidayName}` : day.isSunday ? ' · Dom' : ''}
+                      </td>
+                      <td className="py-1 text-slate-700">
+                        {formatHalfHour(day.startHour)}–{formatHalfHour(day.endHour)}{nextDayTag}
+                      </td>
+                      <td className="py-1 text-right text-slate-500">{formatHours(day.lunchHours)} h</td>
+                      <td className="py-1 text-right font-medium text-slate-800">
+                        {formatHours(getNetWorkedHours(day))} h
+                      </td>
+                      <td className="py-1 text-right text-slate-800">
+                        {bd && bd.extraPay > 0 ? formatCOP(bd.extraPay) : '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="no-print mt-5 pt-4 border-t border-slate-100 flex flex-wrap gap-2">
           <button
             id="btn-copy-summary"
             type="button"
             onClick={handleCopy}
-            className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold px-4 py-2.5 transition-colors cursor-pointer"
+            className="flex-1 min-w-[140px] inline-flex items-center justify-center gap-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold px-4 py-2.5 transition-colors cursor-pointer"
           >
             {copied ? (
               <>
@@ -200,16 +271,40 @@ export default function PayslipCard({ payroll, startDate, endDate }) {
             )}
           </button>
 
+          {onGetShareUrl && (
+            <button
+              id="btn-share-link"
+              type="button"
+              onClick={handleShare}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold px-3.5 py-2.5 transition-colors cursor-pointer"
+            >
+              {shared ? (
+                <>
+                  <Check className="w-4 h-4 text-emerald-600" aria-hidden="true" />
+                  <span>Enlace copiado</span>
+                </>
+              ) : (
+                <>
+                  <Share2 className="w-4 h-4" aria-hidden="true" />
+                  <span>Compartir</span>
+                </>
+              )}
+            </button>
+          )}
+
           <button
             id="btn-print-payslip"
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold px-4 py-2.5 transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold px-3.5 py-2.5 transition-colors cursor-pointer"
           >
             <Printer className="w-4 h-4" aria-hidden="true" />
             <span>Imprimir</span>
           </button>
         </div>
+        <span className="sr-only" aria-live="polite">
+          {copied ? 'Resumen copiado al portapapeles.' : shared ? 'Enlace compartido copiado al portapapeles.' : ''}
+        </span>
       </div>
     </aside>
   );

@@ -1,53 +1,99 @@
-import { useMemo, useState } from 'react';
-import { Calculator } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Calculator, ArrowDown } from 'lucide-react';
 import {
   getLegalValuesForDate,
   getInitialQuincenaDate,
-  buildInitialDays,
+  getAdjacentQuincenaDate,
   calculatePayroll,
   getHorasOrdinariasDia,
   getNetWorkedHours,
   normalizeHalfHour,
   convertInputDate,
+  applyRotational2x2x2,
+  formatCOP,
 } from './lib/payroll.js';
+import {
+  PRESET_DEFAULTS,
+  buildDaysForPreset,
+  serializeStateToParams,
+  deserializeStateFromParams,
+  saveStateToStorage,
+  loadStateFromStorage,
+} from './lib/storage.js';
 import SalaryConfig from './components/SalaryConfig.jsx';
 import ShiftPresets from './components/ShiftPresets.jsx';
 import DayScheduleTable from './components/DayScheduleTable.jsx';
 import PayslipCard from './components/PayslipCard.jsx';
 
-const PRESET_DEFAULTS = {
-  office: { startHour: 8, endHour: 17, lunchHours: 1 },
-  morning: { startHour: 6, endHour: null, lunchHours: 0 },
-  afternoon: { startHour: 14, endHour: null, lunchHours: 0 },
-  night: { startHour: 22, endHour: null, lunchHours: 0 },
-};
+function resolveInitialState() {
+  if (typeof window !== 'undefined' && window.location.search) {
+    const fromUrl = deserializeStateFromParams(window.location.search);
+    if (fromUrl) return fromUrl;
+  }
+
+  const fromStorage = loadStateFromStorage();
+  if (fromStorage) return fromStorage;
+
+  const initialDate = getInitialQuincenaDate();
+  const initialLegal = getLegalValuesForDate(convertInputDate(initialDate));
+  return {
+    salaryMonth: String(initialLegal.smmlv),
+    auxilioTransporte: String(initialLegal.auxilioTransporte),
+    startDate: initialDate,
+    skipRestDays: true,
+    skipSaturdays: false,
+    flexibleSchedule: false,
+    activePreset: 'morning',
+    days: buildDaysForPreset(initialDate, 'morning', {
+      skipRestDays: true,
+      skipSaturdays: false,
+    }),
+    compensatorio: '0',
+    compensatorioMode: 'habitual',
+  };
+}
 
 export default function App() {
-  const initialDate = useMemo(() => getInitialQuincenaDate(), []);
-  const initialLegal = useMemo(
-    () => getLegalValuesForDate(convertInputDate(initialDate)),
-    [initialDate]
-  );
+  const initial = useMemo(() => resolveInitialState(), []);
 
-  const [salaryMonth, setSalaryMonth] = useState(String(initialLegal.smmlv));
-  const [auxilioTransporte, setAuxilioTransporte] = useState(String(initialLegal.auxilioTransporte));
-  const [startDate, setStartDate] = useState(initialDate);
-  const [skipRestDays, setSkipRestDays] = useState(true);
-  const [skipSaturdays, setSkipSaturdays] = useState(false);
-  const [flexibleSchedule, setFlexibleSchedule] = useState(false);
-  const [activePreset, setActivePreset] = useState('morning');
-  const [days, setDays] = useState(() =>
-    buildInitialDays(initialDate, {
-      skipSundaysAndHolidays: true,
-      skipSaturdays: false,
-      startHour: 6,
-      lunchHours: 0,
-    })
-  );
-  const [compensatorio, setCompensatorio] = useState('0');
-  const [compensatorioMode, setCompensatorioMode] = useState('habitual');
+  const [salaryMonth, setSalaryMonth] = useState(initial.salaryMonth);
+  const [auxilioTransporte, setAuxilioTransporte] = useState(initial.auxilioTransporte);
+  const [startDate, setStartDate] = useState(initial.startDate);
+  const [skipRestDays, setSkipRestDays] = useState(initial.skipRestDays);
+  const [skipSaturdays, setSkipSaturdays] = useState(initial.skipSaturdays);
+  const [flexibleSchedule, setFlexibleSchedule] = useState(initial.flexibleSchedule);
+  const [activePreset, setActivePreset] = useState(initial.activePreset);
+  const [days, setDays] = useState(initial.days);
+  const [compensatorio, setCompensatorio] = useState(initial.compensatorio);
+  const [compensatorioMode, setCompensatorioMode] = useState(initial.compensatorioMode);
 
   const workWeekDays = skipSaturdays ? 5 : 6;
+
+  useEffect(() => {
+    saveStateToStorage({
+      salaryMonth,
+      auxilioTransporte,
+      startDate,
+      skipRestDays,
+      skipSaturdays,
+      flexibleSchedule,
+      activePreset,
+      days,
+      compensatorio,
+      compensatorioMode,
+    });
+  }, [
+    salaryMonth,
+    auxilioTransporte,
+    startDate,
+    skipRestDays,
+    skipSaturdays,
+    flexibleSchedule,
+    activePreset,
+    days,
+    compensatorio,
+    compensatorioMode,
+  ]);
 
   const payroll = useMemo(() => {
     return calculatePayroll({
@@ -73,28 +119,12 @@ export default function App() {
   function handleStartDateChange(newDate) {
     if (!newDate) return;
     setStartDate(newDate);
-    if (activePreset === null) {
-      setDays(
-        buildInitialDays(newDate, {
-          skipSundaysAndHolidays: skipRestDays,
-          skipSaturdays,
-          startHour: 6,
-          lunchHours: 0,
-          numHours: 0,
-        })
-      );
-    } else {
-      const presetConfig = PRESET_DEFAULTS[activePreset] || PRESET_DEFAULTS.morning;
-      setDays(
-        buildInitialDays(newDate, {
-          skipSundaysAndHolidays: skipRestDays,
-          skipSaturdays,
-          startHour: presetConfig.startHour,
-          endHour: presetConfig.endHour,
-          lunchHours: presetConfig.lunchHours,
-        })
-      );
-    }
+    setDays(
+      buildDaysForPreset(newDate, activePreset, {
+        skipRestDays,
+        skipSaturdays,
+      })
+    );
     setCompensatorio('0');
   }
 
@@ -106,12 +136,25 @@ export default function App() {
     handleStartDateChange(`${year}-${month}-${dayStr}`);
   }
 
+  function handleStepQuincena(direction) {
+    handleStartDateChange(getAdjacentQuincenaDate(startDate, direction));
+  }
+
   function handleApplySmmlv() {
     setSalaryMonth(String(payroll.smmlv));
     setAuxilioTransporte(String(payroll.auxilioTransporteLegal));
   }
 
   function handleApplyPreset(preset) {
+    if (preset.isRotational) {
+      setActivePreset(preset.key);
+      setSkipSaturdays(false);
+      setFlexibleSchedule(false);
+      setDays((prev) => applyRotational2x2x2(prev));
+      setCompensatorio('0');
+      return;
+    }
+
     const nextSkipSaturdays = preset.forceSkipSaturdays ? true : skipSaturdays;
     const nextWorkWeekDays = nextSkipSaturdays ? 5 : 6;
 
@@ -239,6 +282,53 @@ export default function App() {
     );
   }
 
+  function handleCopyDayToWorked(sourceIndex) {
+    setDays((prev) => {
+      const source = prev[sourceIndex];
+      if (!source) return prev;
+      return prev.map((day) => {
+        if (day.worked === false) return day;
+        const updated = {
+          ...day,
+          startHour: source.startHour,
+          endHour: source.endHour,
+          lunchHours: source.lunchHours,
+        };
+        return {
+          ...updated,
+          numHours: getNetWorkedHours(updated),
+        };
+      });
+    });
+  }
+
+  function handleGetShareUrl() {
+    const query = serializeStateToParams({
+      salaryMonth,
+      auxilioTransporte,
+      startDate,
+      activePreset,
+      skipRestDays,
+      skipSaturdays,
+      flexibleSchedule,
+      compensatorio,
+      compensatorioMode,
+      days,
+    });
+    const base =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}`
+        : '';
+    return query ? `${base}?${query}` : base;
+  }
+
+  function handleScrollToPayslip() {
+    const el = document.getElementById('payslip-section');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
   const endDate = days.length > 0 ? days[days.length - 1].date : startDate;
 
   return (
@@ -261,8 +351,8 @@ export default function App() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-24 lg:pb-8">
+        <div className="print-layout-reset grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="no-print lg:col-span-7 space-y-6">
             <SalaryConfig
               salaryMonth={salaryMonth}
@@ -273,6 +363,7 @@ export default function App() {
               onStartDateChange={handleStartDateChange}
               onApplySmmlv={handleApplySmmlv}
               onQuickQuincena={handleQuickQuincena}
+              onStepQuincena={handleStepQuincena}
               payroll={payroll}
             />
 
@@ -296,7 +387,9 @@ export default function App() {
 
             <DayScheduleTable
               days={days}
+              dayBreakdowns={payroll.dayBreakdowns}
               onUpdateDay={handleUpdateDay}
+              onCopyDayToWorked={handleCopyDayToWorked}
               compensatorio={compensatorio}
               compensatorioMode={compensatorioMode}
               onCompensatorioChange={setCompensatorio}
@@ -308,17 +401,44 @@ export default function App() {
             />
           </div>
 
-          <div className="lg:col-span-5 lg:sticky lg:top-6">
+          <div className="print-layout-reset lg:col-span-5 lg:sticky lg:top-6">
             <PayslipCard
               payroll={payroll}
               startDate={startDate}
               endDate={endDate}
+              days={days}
+              onGetShareUrl={handleGetShareUrl}
             />
           </div>
         </div>
       </main>
 
-      <footer className="no-print border-t border-slate-200/80 bg-white mt-12">
+      <div
+        role="region"
+        aria-label="Resumen rápido de neto a pagar"
+        className="no-print lg:hidden fixed inset-x-0 bottom-0 z-30 bg-slate-900/95 backdrop-blur-sm text-white border-t border-slate-700/80 px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] shadow-lg"
+      >
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[11px] uppercase tracking-wider text-slate-400">
+              Neto estimado
+            </p>
+            <p className="text-lg font-extrabold tabular-nums leading-tight truncate">
+              {formatCOP(payroll.salarioTotal)}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleScrollToPayslip}
+            className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold px-3.5 py-2.5 transition-colors cursor-pointer"
+          >
+            <span>Ver desprendible</span>
+            <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      <footer className="no-print border-t border-slate-200/80 bg-white mt-12 pb-20 lg:pb-0">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 text-xs text-slate-500 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <p>
             Cálculo estimado de carácter informativo. Incluye salud, pensión y fondo de solidaridad pensional; no incluye retención en la fuente ni novedades adicionales.

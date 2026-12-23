@@ -1,4 +1,11 @@
-import { formatCOP, formatHours } from '../lib/payroll.js';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  convertInputDate,
+  formatCOP,
+  formatCOPInput,
+  formatHours,
+  parseCOPInput,
+} from '../lib/payroll.js';
 
 export default function SalaryConfig({
   salaryMonth,
@@ -9,8 +16,15 @@ export default function SalaryConfig({
   onStartDateChange,
   onApplySmmlv,
   onQuickQuincena,
+  onStepQuincena,
   payroll,
 }) {
+  const parsedSalary = Number(salaryMonth) || 0;
+  const smmlvRatio = payroll.smmlv > 0 && parsedSalary > 0 ? parsedSalary / payroll.smmlv : 0;
+  const startDay = startDate ? convertInputDate(startDate).getDate() : 1;
+  const isFirstQuincena = startDay === 1;
+  const isSecondQuincena = startDay === 16;
+
   return (
     <section
       aria-labelledby="config-heading"
@@ -37,22 +51,41 @@ export default function SalaryConfig({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label
-            htmlFor="salaryMonth"
-            className="block text-sm font-medium text-slate-700 mb-1.5"
-          >
-            Salario básico mensual (COP)
-          </label>
-          <input
-            id="salaryMonth"
-            type="number"
-            min="0"
-            step="1000"
-            value={salaryMonth}
-            onChange={(e) => onSalaryChange(e.target.value)}
-            placeholder={String(payroll.smmlv)}
-            className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900 tabular-nums text-sm focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none transition"
-          />
+          <div className="flex items-baseline justify-between gap-2 mb-1.5">
+            <label
+              htmlFor="salaryMonth"
+              className="block text-sm font-medium text-slate-700"
+            >
+              Salario básico mensual (COP)
+            </label>
+            {smmlvRatio > 0 && (
+              <span className="text-[11px] font-medium text-slate-500 tabular-nums whitespace-nowrap">
+                ≈ {smmlvRatio.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} SMMLV
+              </span>
+            )}
+          </div>
+          <div className="relative">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-sm text-slate-400"
+            >
+              $
+            </span>
+            <input
+              id="salaryMonth"
+              name="salaryMonth"
+              type="text"
+              inputMode="numeric"
+              enterKeyHint="next"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              value={formatCOPInput(salaryMonth)}
+              onChange={(e) => onSalaryChange(parseCOPInput(e.target.value))}
+              placeholder={formatCOPInput(payroll.smmlv)}
+              className="w-full rounded-xl border border-slate-300 bg-white pl-7 pr-3.5 py-2.5 text-slate-900 tabular-nums text-base sm:text-sm focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none transition"
+            />
+          </div>
         </div>
 
         <div>
@@ -62,23 +95,44 @@ export default function SalaryConfig({
           >
             Auxilio de transporte mensual (COP)
           </label>
-          <input
-            id="auxilioTransporte"
-            type="number"
-            min="0"
-            step="1000"
-            value={auxilioTransporte}
-            onChange={(e) => onAuxilioChange(e.target.value)}
-            placeholder={String(payroll.auxilioTransporteLegal)}
-            className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900 tabular-nums text-sm focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none transition"
-          />
+          <div className="relative">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-sm text-slate-400"
+            >
+              $
+            </span>
+            <input
+              id="auxilioTransporte"
+              name="auxilioTransporte"
+              type="text"
+              inputMode="numeric"
+              enterKeyHint="done"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              value={formatCOPInput(auxilioTransporte)}
+              onChange={(e) => onAuxilioChange(parseCOPInput(e.target.value))}
+              placeholder={formatCOPInput(payroll.auxilioTransporteLegal)}
+              className="w-full rounded-xl border border-slate-300 bg-white pl-7 pr-3.5 py-2.5 text-slate-900 tabular-nums text-base sm:text-sm focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none transition"
+            />
+          </div>
         </div>
       </div>
 
       {payroll.exceedsTwoSmmlv && (
-        <p className="mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          Nota: El auxilio de transporte legal aplica para salarios hasta 2 SMMLV ({formatCOP(2 * payroll.smmlv)} en {payroll.legalValuesYear}). Si no recibes este beneficio, puedes cambiarlo a 0.
-        </p>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          <p>
+            Nota: El auxilio de transporte legal aplica para salarios hasta 2 SMMLV ({formatCOP(2 * payroll.smmlv)} en {payroll.legalValuesYear}).
+          </p>
+          <button
+            type="button"
+            onClick={() => onAuxilioChange('0')}
+            className="shrink-0 font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200/80 border border-amber-300/80 rounded-md px-2.5 py-1 transition-colors cursor-pointer"
+          >
+            Cambiar a $0
+          </button>
+        </div>
       )}
 
       <div className="mt-4 pt-4 border-t border-slate-100">
@@ -90,29 +144,62 @@ export default function SalaryConfig({
             >
               Fecha de inicio de la quincena
             </label>
-            <input
-              id="startDate"
-              type="date"
-              value={startDate}
-              onChange={(e) => onStartDateChange(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900 text-sm focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none transition"
-            />
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                id="btn-prev-quincena"
+                aria-label="Quincena anterior"
+                title="Quincena anterior"
+                onClick={() => onStepQuincena(-1)}
+                className="inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-600 p-2.5 transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <input
+                id="startDate"
+                name="startDate"
+                type="date"
+                value={startDate}
+                onChange={(e) => onStartDateChange(e.target.value)}
+                className="flex-1 min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900 text-base sm:text-sm focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none transition"
+              />
+              <button
+                type="button"
+                id="btn-next-quincena"
+                aria-label="Quincena siguiente"
+                title="Quincena siguiente"
+                onClick={() => onStepQuincena(1)}
+                className="inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-600 p-2.5 transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
 
           <div className="flex gap-2">
             <button
               type="button"
               id="btn-first-quincena"
+              aria-pressed={isFirstQuincena}
               onClick={() => onQuickQuincena(1)}
-              className="flex-1 sm:flex-none text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-xl px-3.5 py-2.5 transition-colors cursor-pointer"
+              className={`flex-1 sm:flex-none text-xs font-medium rounded-xl px-3.5 py-2.5 transition-colors cursor-pointer border ${
+                isFirstQuincena
+                  ? 'border-sky-300 bg-sky-50 text-sky-900'
+                  : 'border-transparent text-slate-700 bg-slate-100 hover:bg-slate-200/80'
+              }`}
             >
               1.ª quincena (1–15)
             </button>
             <button
               type="button"
               id="btn-second-quincena"
+              aria-pressed={isSecondQuincena}
               onClick={() => onQuickQuincena(16)}
-              className="flex-1 sm:flex-none text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-xl px-3.5 py-2.5 transition-colors cursor-pointer"
+              className={`flex-1 sm:flex-none text-xs font-medium rounded-xl px-3.5 py-2.5 transition-colors cursor-pointer border ${
+                isSecondQuincena
+                  ? 'border-sky-300 bg-sky-50 text-sky-900'
+                  : 'border-transparent text-slate-700 bg-slate-100 hover:bg-slate-200/80'
+              }`}
             >
               2.ª quincena (16–fin)
             </button>

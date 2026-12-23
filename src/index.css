@@ -1,15 +1,31 @@
 @import "tailwindcss";
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  @media (max-width: 1023px) {
+    html {
+      scroll-padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+    }
+  }
+
   body {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
     background-color: #f8fafc;
     color: #0f172a;
     accent-color: #0369a1;
+    overflow-wrap: break-word;
   }
 
   h1, h2, h3 {
     font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
   }
 }
 
@@ -24,6 +40,13 @@
 
   .no-print {
     display: none !important;
+  }
+
+  .print-layout-reset {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    position: static !important;
   }
 
   .print-only-full {

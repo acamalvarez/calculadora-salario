@@ -526,6 +526,7 @@ export function calculatePayroll({
   const weeklyOrdinarySlotsUsed = new Map();
   const weeklyOvertimeHours = new Map();
   const overtimeDailyExceeded = [];
+  const dayBreakdowns = {};
 
   for (const item of days) {
     if (item.worked === false) continue;
@@ -569,11 +570,23 @@ export function calculatePayroll({
 
     let dayOvertimeHours = 0;
     let dayNonRestOrdinarySlots = 0;
+    const dayHoursByType = {
+      ordinaria: 0,
+      recargo_nocturno: 0,
+      extra_diurna: 0,
+      extra_nocturna: 0,
+      dominical_diurna: 0,
+      extra_dominical_diurna: 0,
+      dominical_nocturna: 0,
+      extra_dominical_nocturna: 0,
+    };
+    let dayExtraPay = 0;
 
     for (let i = 0; i < classified.length; i++) {
       const tipo = classified[i];
       const slotDate = workedSlots[i];
       sumTotalTipoHora[tipo] += SLOT_HOURS;
+      dayHoursByType[tipo] += SLOT_HOURS;
 
       if (tipo === 'ordinaria' || tipo === 'recargo_nocturno') {
         dayNonRestOrdinarySlots += 1;
@@ -589,6 +602,7 @@ export function calculatePayroll({
         const amount = hourRate * factor * SLOT_HOURS;
         pagoPorTipoHora[tipo] += amount;
         pagoHoras += amount;
+        dayExtraPay += amount;
 
         if (tipo === 'dominical_diurna' || tipo === 'dominical_nocturna') {
           sundayBaseRateWeightedSum += hourRate * SLOT_HOURS;
@@ -597,6 +611,11 @@ export function calculatePayroll({
         }
       }
     }
+
+    dayBreakdowns[item.date] = {
+      hoursByType: dayHoursByType,
+      extraPay: dayExtraPay,
+    };
 
     if (dayNonRestOrdinarySlots > 0) {
       weeklyOrdinarySlotsUsed.set(weekKey, usedThisWeek + dayNonRestOrdinarySlots);
@@ -672,6 +691,7 @@ export function calculatePayroll({
   return {
     sumTotalTipoHora,
     pagoPorTipoHora,
+    dayBreakdowns,
     pagoHoras,
     totalHorasDominicales,
     diasQuincena,
@@ -707,6 +727,52 @@ export function calculatePayroll({
     recargoDominicalPercent: Math.round(getRecargoDominical(referenceDate) * 100),
     nightStartHour: getNightStartHour(referenceDate),
   };
+}
+
+export function getAdjacentQuincenaDate(startDateStr, direction = 1) {
+  const base = startDateStr ? convertInputDate(startDateStr) : new Date();
+  const year = base.getFullYear();
+  const month = base.getMonth();
+  const isFirstHalf = base.getDate() <= 15;
+
+  if (direction >= 0) {
+    if (isFirstHalf) {
+      return convertDate(new Date(year, month, 16));
+    }
+    return convertDate(new Date(year, month + 1, 1));
+  }
+
+  if (isFirstHalf) {
+    return convertDate(new Date(year, month - 1, 16));
+  }
+  return convertDate(new Date(year, month, 1));
+}
+
+export function formatCOPInput(value) {
+  const digits = String(value ?? '').replace(/\D/g, '');
+  if (!digits) return '';
+  return new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 }).format(Number(digits));
+}
+
+export function parseCOPInput(value) {
+  const digits = String(value ?? '').replace(/\D/g, '');
+  if (!digits) return '';
+  return String(Number(digits));
+}
+
+export function applyRotational2x2x2(days) {
+  return days.map((day, idx) => {
+    const phase = idx % 6;
+    if (phase < 2) {
+      const updated = { ...day, worked: true, startHour: 6, endHour: 18, lunchHours: 0 };
+      return { ...updated, numHours: getNetWorkedHours(updated) };
+    }
+    if (phase < 4) {
+      const updated = { ...day, worked: true, startHour: 18, endHour: 6, lunchHours: 0 };
+      return { ...updated, numHours: getNetWorkedHours(updated) };
+    }
+    return { ...day, worked: false, startHour: 6, endHour: 18, lunchHours: 0, numHours: 0 };
+  });
 }
 
 export function formatCOP(amount) {

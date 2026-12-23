@@ -1,4 +1,4 @@
-import { Briefcase, Sun, Sunset, Moon, RotateCcw } from 'lucide-react';
+import { Briefcase, Sun, Sunset, Moon, RefreshCw, RotateCcw } from 'lucide-react';
 import { formatHalfHour, normalizeHalfHour } from '../lib/payroll.js';
 
 export default function ShiftPresets({
@@ -58,6 +58,18 @@ export default function ShiftPresets({
       lunchHours: 0,
       forceSkipSaturdays: false,
       icon: Moon,
+    },
+    {
+      id: 'preset-rotational-2x2x2',
+      key: 'rotational_2x2x2',
+      label: 'Rotativo 2×2×2',
+      detail: '2d · 2n · 2 lib. (12 h)',
+      startHour: 6,
+      endHour: 18,
+      lunchHours: 0,
+      isRotational: true,
+      forceSkipSaturdays: false,
+      icon: RefreshCw,
     },
   ];
 
