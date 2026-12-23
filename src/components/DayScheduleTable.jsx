@@ -1,7 +1,9 @@
+import { Copy } from 'lucide-react';
 import {
   HALF_HOUR_OPTIONS,
   LUNCH_OPTIONS,
   convertInputDate,
+  formatCOP,
   formatHalfHour,
   formatHours,
   getNetWorkedHours,
@@ -13,6 +15,16 @@ const WEEKDAY_FORMATTER = new Intl.DateTimeFormat('es-CO', {
   day: 'numeric',
   month: 'short',
 });
+
+const SURCHARGE_PILLS = [
+  { key: 'recargo_nocturno', short: 'RN', title: 'Recargo nocturno', cls: 'bg-indigo-50 text-indigo-800 border-indigo-200/80' },
+  { key: 'extra_diurna', short: 'HED', title: 'Hora extra diurna', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200/80' },
+  { key: 'extra_nocturna', short: 'HEN', title: 'Hora extra nocturna', cls: 'bg-purple-50 text-purple-800 border-purple-200/80' },
+  { key: 'dominical_diurna', short: 'DD', title: 'Dominical / festivo diurno', cls: 'bg-amber-50 text-amber-900 border-amber-200/80' },
+  { key: 'dominical_nocturna', short: 'DN', title: 'Dominical / festivo nocturno', cls: 'bg-orange-50 text-orange-900 border-orange-200/80' },
+  { key: 'extra_dominical_diurna', short: 'HEDD', title: 'Extra dominical diurna', cls: 'bg-rose-50 text-rose-800 border-rose-200/80' },
+  { key: 'extra_dominical_nocturna', short: 'HEDN', title: 'Extra dominical nocturna', cls: 'bg-rose-100 text-rose-900 border-rose-300/80' },
+];
 
 function formatShortDay(dateStr) {
   const dateObj = convertInputDate(dateStr);
@@ -29,7 +41,9 @@ function formatEndOptionLabel(endHour, startHour) {
 
 export default function DayScheduleTable({
   days,
+  dayBreakdowns = {},
   onUpdateDay,
+  onCopyDayToWorked,
   compensatorio,
   compensatorioMode,
   onCompensatorioChange,
@@ -56,7 +70,7 @@ export default function DayScheduleTable({
         </p>
       </div>
 
-      <div className="hidden sm:grid sm:grid-cols-[minmax(130px,1fr)_82px_124px_76px_54px] gap-2 px-3 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-100">
+      <div className="hidden sm:grid sm:grid-cols-[minmax(130px,1fr)_82px_124px_76px_74px] gap-2 px-3 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-100">
         <div>Día</div>
         <div>Inicio</div>
         <div>Fin</div>
@@ -69,6 +83,10 @@ export default function DayScheduleTable({
           const dayLabel = formatShortDay(day.date);
           const netHours = getNetWorkedHours(day);
           const isWorked = day.worked !== false;
+          const breakdown = dayBreakdowns[day.date];
+          const activePills = breakdown
+            ? SURCHARGE_PILLS.filter((pill) => (breakdown.hoursByType[pill.key] || 0) > 0)
+            : [];
           const rowBg = day.isRestDay
             ? 'bg-amber-50/50'
             : !isWorked
@@ -78,136 +96,181 @@ export default function DayScheduleTable({
           return (
             <div
               key={day.date}
-              className={`grid grid-cols-1 sm:grid-cols-[minmax(130px,1fr)_82px_124px_76px_54px] gap-2.5 sm:gap-2 items-center py-3 px-3 rounded-lg transition-colors ${rowBg}`}
+              className={`py-3 px-3 rounded-lg transition-colors ${rowBg}`}
             >
-              <div className="flex items-start justify-between sm:justify-start gap-2 min-w-0">
-                <label
-                  htmlFor={`worked-${index}`}
-                  className="flex items-start gap-2.5 cursor-pointer select-none min-w-0"
-                >
-                  <input
-                    id={`worked-${index}`}
-                    type="checkbox"
-                    checked={isWorked}
-                    onChange={(e) => onUpdateDay(index, 'worked', e.target.checked)}
-                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-sky-700 focus-visible:outline-2 focus-visible:outline-sky-700 focus-visible:outline-offset-2"
-                  />
-                  <span className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <div className="grid grid-cols-1 sm:grid-cols-[minmax(130px,1fr)_82px_124px_76px_74px] gap-2.5 sm:gap-2 items-center">
+                <div className="flex items-start justify-between sm:justify-start gap-2 min-w-0">
+                  <label
+                    htmlFor={`worked-${index}`}
+                    className="flex items-start gap-2.5 cursor-pointer select-none min-w-0"
+                  >
+                    <input
+                      id={`worked-${index}`}
+                      type="checkbox"
+                      checked={isWorked}
+                      onChange={(e) => onUpdateDay(index, 'worked', e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-sky-700 focus-visible:outline-2 focus-visible:outline-sky-700 focus-visible:outline-offset-2"
+                    />
+                    <span className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <span
+                        className={`text-sm font-semibold tabular-nums ${
+                          isWorked ? 'text-slate-800' : 'text-slate-400'
+                        }`}
+                      >
+                        {dayLabel}
+                      </span>
+                      {day.holidayName && (
+                        <span className="inline-flex items-center rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+                          Festivo · {day.holidayName}
+                        </span>
+                      )}
+                      {!day.holidayName && day.isSunday && (
+                        <span className="inline-flex items-center rounded-md bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-900">
+                          Domingo
+                        </span>
+                      )}
+                    </span>
+                  </label>
+
+                  <div className="sm:hidden shrink-0 flex items-center gap-1.5">
+                    {isWorked && onCopyDayToWorked && (
+                      <button
+                        type="button"
+                        aria-label={`Aplicar horario de ${dayLabel} a todos los días trabajados`}
+                        title="Aplicar este horario a todos los días trabajados"
+                        onClick={() => onCopyDayToWorked(index)}
+                        className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 hover:text-sky-700 hover:border-sky-300 p-1 transition-colors cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
                     <span
-                      className={`text-sm font-semibold tabular-nums ${
-                        isWorked ? 'text-slate-800' : 'text-slate-400'
+                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${
+                        isWorked && netHours > 0
+                          ? 'bg-sky-50 text-sky-800 border border-sky-200/70'
+                          : 'bg-slate-100 text-slate-500'
                       }`}
                     >
-                      {dayLabel}
+                      {isWorked ? `${formatHours(netHours)} h` : 'Descanso'}
                     </span>
-                    {day.holidayName && (
-                      <span className="inline-flex items-center rounded-md bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
-                        Festivo · {day.holidayName}
-                      </span>
-                    )}
-                    {!day.holidayName && day.isSunday && (
-                      <span className="inline-flex items-center rounded-md bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-900">
-                        Domingo
-                      </span>
-                    )}
+                  </div>
+                </div>
+
+                <div
+                  className={
+                    isWorked ? 'grid grid-cols-3 sm:contents gap-2' : 'hidden sm:contents'
+                  }
+                >
+                  <div>
+                    <label
+                      htmlFor={`startHour-${index}`}
+                      className="block sm:sr-only text-xs font-medium text-slate-500 mb-1"
+                    >
+                      Inicio<span className="sr-only"> ({dayLabel})</span>
+                    </label>
+                    <select
+                      id={`startHour-${index}`}
+                      value={day.startHour}
+                      disabled={!isWorked}
+                      onChange={(e) => onUpdateDay(index, 'startHour', Number(e.target.value))}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs sm:text-sm text-slate-900 tabular-nums focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed"
+                    >
+                      {HALF_HOUR_OPTIONS.map((hour) => (
+                        <option key={hour} value={hour}>
+                          {formatHalfHour(hour)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor={`endHour-${index}`}
+                      className="block sm:sr-only text-xs font-medium text-slate-500 mb-1"
+                    >
+                      Fin<span className="sr-only"> ({dayLabel})</span>
+                    </label>
+                    <select
+                      id={`endHour-${index}`}
+                      value={day.endHour}
+                      disabled={!isWorked}
+                      onChange={(e) => onUpdateDay(index, 'endHour', Number(e.target.value))}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs sm:text-sm text-slate-900 tabular-nums focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed"
+                    >
+                      {HALF_HOUR_OPTIONS.map((hour) => (
+                        <option key={hour} value={hour}>
+                          {formatEndOptionLabel(hour, day.startHour)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor={`lunchHours-${index}`}
+                      className="block sm:sr-only text-xs font-medium text-slate-500 mb-1"
+                    >
+                      Almuerzo<span className="sr-only"> ({dayLabel})</span>
+                    </label>
+                    <select
+                      id={`lunchHours-${index}`}
+                      value={day.lunchHours}
+                      disabled={!isWorked}
+                      onChange={(e) => onUpdateDay(index, 'lunchHours', Number(e.target.value))}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs sm:text-sm text-slate-900 tabular-nums focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed"
+                    >
+                      {LUNCH_OPTIONS.map((hours) => (
+                        <option key={hours} value={hours}>
+                          {formatHours(hours)} h
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="hidden sm:flex items-center justify-end gap-1">
+                  {isWorked && onCopyDayToWorked && (
+                    <button
+                      type="button"
+                      aria-label={`Aplicar horario de ${dayLabel} a todos los días trabajados`}
+                      title="Aplicar este horario a todos los días trabajados"
+                      onClick={() => onCopyDayToWorked(index)}
+                      className="inline-flex items-center justify-center rounded-md text-slate-400 hover:text-sky-700 hover:bg-sky-50 p-1 transition-colors cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                  <span
+                    data-testid={`netHours-${index}`}
+                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums whitespace-nowrap ${
+                      isWorked && netHours > 0
+                        ? 'bg-sky-50 text-sky-800 border border-sky-200/70'
+                        : 'bg-slate-100 text-slate-400'
+                    }`}
+                  >
+                    {isWorked ? `${formatHours(netHours)} h` : 'Libre'}
                   </span>
-                </label>
-
-                <span
-                  className={`sm:hidden shrink-0 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${
-                    isWorked && netHours > 0
-                      ? 'bg-sky-50 text-sky-800 border border-sky-200/70'
-                      : 'bg-slate-100 text-slate-500'
-                  }`}
-                >
-                  {isWorked ? `${formatHours(netHours)} h` : 'Descanso'}
-                </span>
-              </div>
-
-              <div
-                className={
-                  isWorked ? 'grid grid-cols-3 sm:contents gap-2' : 'hidden sm:contents'
-                }
-              >
-                <div>
-                  <label
-                    htmlFor={`startHour-${index}`}
-                    className="block sm:sr-only text-xs font-medium text-slate-500 mb-1"
-                  >
-                    Inicio<span className="sr-only"> ({dayLabel})</span>
-                  </label>
-                  <select
-                    id={`startHour-${index}`}
-                    value={day.startHour}
-                    disabled={!isWorked}
-                    onChange={(e) => onUpdateDay(index, 'startHour', Number(e.target.value))}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs sm:text-sm text-slate-900 tabular-nums focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed"
-                  >
-                    {HALF_HOUR_OPTIONS.map((hour) => (
-                      <option key={hour} value={hour}>
-                        {formatHalfHour(hour)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor={`endHour-${index}`}
-                    className="block sm:sr-only text-xs font-medium text-slate-500 mb-1"
-                  >
-                    Fin<span className="sr-only"> ({dayLabel})</span>
-                  </label>
-                  <select
-                    id={`endHour-${index}`}
-                    value={day.endHour}
-                    disabled={!isWorked}
-                    onChange={(e) => onUpdateDay(index, 'endHour', Number(e.target.value))}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs sm:text-sm text-slate-900 tabular-nums focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed"
-                  >
-                    {HALF_HOUR_OPTIONS.map((hour) => (
-                      <option key={hour} value={hour}>
-                        {formatEndOptionLabel(hour, day.startHour)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor={`lunchHours-${index}`}
-                    className="block sm:sr-only text-xs font-medium text-slate-500 mb-1"
-                  >
-                    Almuerzo<span className="sr-only"> ({dayLabel})</span>
-                  </label>
-                  <select
-                    id={`lunchHours-${index}`}
-                    value={day.lunchHours}
-                    disabled={!isWorked}
-                    onChange={(e) => onUpdateDay(index, 'lunchHours', Number(e.target.value))}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs sm:text-sm text-slate-900 tabular-nums focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed"
-                  >
-                    {LUNCH_OPTIONS.map((hours) => (
-                      <option key={hours} value={hours}>
-                        {formatHours(hours)} h
-                      </option>
-                    ))}
-                  </select>
                 </div>
               </div>
 
-              <div className="hidden sm:flex justify-end">
-                <span
-                  data-testid={`netHours-${index}`}
-                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums whitespace-nowrap ${
-                    isWorked && netHours > 0
-                      ? 'bg-sky-50 text-sky-800 border border-sky-200/70'
-                      : 'bg-slate-100 text-slate-400'
-                  }`}
-                >
-                  {isWorked ? `${formatHours(netHours)} h` : 'Libre'}
-                </span>
-              </div>
+              {isWorked && activePills.length > 0 && (
+                <div className="mt-2 pl-6 flex flex-wrap items-center gap-1.5">
+                  {activePills.map((pill) => (
+                    <span
+                      key={pill.key}
+                      title={pill.title}
+                      className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${pill.cls}`}
+                    >
+                      {formatHours(breakdown.hoursByType[pill.key])}h {pill.short}
+                    </span>
+                  ))}
+                  {breakdown.extraPay > 0 && (
+                    <span className="text-[11px] font-semibold text-emerald-700 tabular-nums ml-0.5">
+                      +{formatCOP(breakdown.extraPay)}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}

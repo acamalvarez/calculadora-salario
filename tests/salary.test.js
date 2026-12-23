@@ -20,9 +20,13 @@ import {
   listWorkedSlots,
   classifySlots,
   getDiasQuincena,
+  getAdjacentQuincenaDate,
   buildInitialDays,
+  applyRotational2x2x2,
   calculatePayroll,
   formatCOP,
+  formatCOPInput,
+  parseCOPInput,
   formatHalfHour,
   formatHours,
   getElapsedHours,
@@ -30,6 +34,11 @@ import {
   getNetWorkedHours,
   buildPlainTextSummary,
 } from '../src/lib/payroll.js';
+import {
+  buildDaysForPreset,
+  serializeStateToParams,
+  deserializeStateFromParams,
+} from '../src/lib/storage.js';
 
 test('getColombianHolidays computes 18 holidays through 2025 and 19 holidays from 2026 (Ley 2578 de 2026)', () => {
   const expected2021 = [
@@ -443,4 +452,84 @@ test('compensatorio distinguishes Art. 181 habitual vs Art. 180 ocasional modes'
   const ocasional = calculatePayroll({ ...baseInput, compensatorioMode: 'ocasional' });
   assert.equal(Math.round(ocasional.valorHorasCompensatorio), 133000);
   assert.equal(Math.round(ocasional.pagoHoras - ocasional.valorHorasCompensatorio), 0);
+});
+
+test('getAdjacentQuincenaDate steps cleanly across half-months and year boundaries', () => {
+  assert.equal(getAdjacentQuincenaDate('2026-08-01', 1), '2026-08-16');
+  assert.equal(getAdjacentQuincenaDate('2026-08-16', 1), '2026-09-01');
+  assert.equal(getAdjacentQuincenaDate('2026-12-16', 1), '2027-01-01');
+  assert.equal(getAdjacentQuincenaDate('2026-08-16', -1), '2026-08-01');
+  assert.equal(getAdjacentQuincenaDate('2026-08-01', -1), '2026-07-16');
+  assert.equal(getAdjacentQuincenaDate('2027-01-01', -1), '2026-12-16');
+});
+
+test('formatCOPInput and parseCOPInput format and strip Colombian thousand separators', () => {
+  assert.equal(formatCOPInput('1750905'), '1.750.905');
+  assert.equal(formatCOPInput(''), '');
+  assert.equal(parseCOPInput('1.750.905'), '1750905');
+  assert.equal(parseCOPInput('$ 249.095'), '249095');
+  assert.equal(parseCOPInput('abc'), '');
+});
+
+test('applyRotational2x2x2 builds 2 day (12h), 2 night (12h), 2 rest cycle and dayBreakdowns tracks extraPay', () => {
+  const base = buildInitialDays('2026-08-01', { skipSundaysAndHolidays: false, startHour: 6 });
+  const rotated = applyRotational2x2x2(base);
+  assert.equal(rotated[0].worked, true);
+  assert.equal(rotated[0].startHour, 6);
+  assert.equal(rotated[0].endHour, 18);
+  assert.equal(rotated[2].worked, true);
+  assert.equal(rotated[2].startHour, 18);
+  assert.equal(rotated[2].endHour, 6);
+  assert.equal(rotated[4].worked, false);
+  assert.equal(rotated[5].worked, false);
+  assert.equal(rotated[6].worked, true);
+  assert.equal(rotated[6].startHour, 6);
+
+  const res = calculatePayroll({
+    salaryMonth: 2100000,
+    auxilioTransporteMonth: 0,
+    days: rotated,
+  });
+  // Day 0 (Sat Aug 1, 06:00-18:00, 12h on L-S -> 7h ord + 5h extra_diurna)
+  const satBreakdown = res.dayBreakdowns['2026-08-01'];
+  assert.equal(satBreakdown.hoursByType.ordinaria, 7);
+  assert.equal(satBreakdown.hoursByType.extra_diurna, 5);
+  assert.equal(Math.round(satBreakdown.extraPay), 62500);
+});
+
+test('URL state serialization round-trips core settings and custom day overrides', () => {
+  const days = buildDaysForPreset('2026-08-01', 'office', {
+    skipRestDays: true,
+    skipSaturdays: true,
+  });
+  // Customize Tuesday 2026-08-04 to 08:00-19:00 with 1h lunch
+  const customDays = days.map((d) =>
+    d.date === '2026-08-04' ? { ...d, startHour: 8, endHour: 19, lunchHours: 1, numHours: 10 } : d
+  );
+
+  const original = {
+    salaryMonth: '3500000',
+    auxilioTransporte: '0',
+    startDate: '2026-08-01',
+    activePreset: 'office',
+    skipRestDays: true,
+    skipSaturdays: true,
+    flexibleSchedule: true,
+    compensatorio: '0',
+    compensatorioMode: 'habitual',
+    days: customDays,
+  };
+
+  const query = serializeStateToParams(original);
+  const restored = deserializeStateFromParams(`?${query}`);
+  assert.ok(restored);
+  assert.equal(restored.salaryMonth, '3500000');
+  assert.equal(restored.auxilioTransporte, '0');
+  assert.equal(restored.startDate, '2026-08-01');
+  assert.equal(restored.activePreset, 'office');
+  assert.equal(restored.flexibleSchedule, true);
+
+  const restoredTue = restored.days.find((d) => d.date === '2026-08-04');
+  assert.equal(restoredTue.endHour, 19);
+  assert.equal(restoredTue.numHours, 10);
 });
