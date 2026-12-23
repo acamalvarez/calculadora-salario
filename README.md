@@ -10,8 +10,9 @@ Aplicación web construida con **React, Vite y Tailwind CSS** que calcula en tie
   - **Reducción gradual de jornada (Ley 2101 de 2021):** Ajusta automáticamente el divisor mensual (`240` → `235` → `230` → `220` → `210` horas/mes desde el 15 de julio de 2026), el límite semanal (`48` → `42` h/sem), la jornada ordinaria diaria (`7` h/día L–S, `8` h/día L–V o jornada flexible L–V hasta `9` h/día) y alerta si se superan los topes legales de horas extras (`2` h/día o `12` h/sem, Ley 50 de 1990 Art. 22).
   - **Jornada nocturna (Ley 2466 de 2025, Art. 10):** Aplica recargo nocturno desde las **7:00 p. m.** a partir del 25 de diciembre de 2025 (y desde las 9:00 p. m. para fechas anteriores).
   - **Recargo dominical y festivo gradual (Ley 2466 de 2025, Art. 14):** Aplica el incremento progresivo (`75%` → `80%` desde julio 2025 → `90%` desde julio 2026 → `100%` desde julio 2027) y soporta ajuste por compensatorio habitual (CST Art. 181) u ocasional (CST Art. 180).
-- **Turnos rápidos y horario en bloques de 30 min:** Incluye presets de *Oficina (L–V, 08:00–17:00 con 1 h de almuerzo)*, *Mañana*, *Tarde* y *Noche*, opciones inmediatas para descansar domingos/festivos y sábados (con horas extras automáticas si se labora un sábado en jornada L–V), y edición día por día con cruce de medianoche (`+1d`) y pausa de almuerzo no remunerada (CST Art. 167).
-- **Desprendible de pago en tiempo real:** Muestra salario básico (mes comercial de 30 días / 15 días por quincena), recargos, horas extras, ajuste por compensatorio, auxilio de transporte, salud (4%), pensión (4%), Fondo de Solidaridad Pensional progresivo (`≥ 4 SMMLV`, `1%–2%`), tope IBC de `25 SMMLV`, neto estimado en COP, copia de resumen en texto plano e impresión/PDF.
+- **Turnos rápidos y horario en bloques de 30 min:** Incluye presets de *Oficina (L–V, 08:00–17:00 con 1 h de almuerzo)*, *Mañana*, *Tarde*, *Noche* y *Rotativo 2×2×2 (12 h)*, opciones inmediatas para descansar domingos/festivos y sábados (con horas extras automáticas si se labora un sábado en jornada L–V), badges de recargos por día, copia de horario a todos los días laborados y pausa de almuerzo no remunerada (CST Art. 167).
+- **Novedades del periodo y persistencia:** Soporta ausencias no remuneradas, incapacidades EPS (66,67% con piso de 1 SMMLV) y ARL (100%) y vacaciones (ajustando automáticamente el auxilio de transporte), guardado automático en `localStorage` y enlaces compartibles.
+- **Desprendible en tiempo real, prestaciones y costo empresa:** Muestra salario básico (mes comercial de 30 días / 15 días por quincena), recargos, horas extras, ajuste por compensatorio, auxilio de transporte, salud (4%), pensión (4%), Fondo de Solidaridad Pensional progresivo (`≥ 4 SMMLV`, `1%–2%`), tope IBC de `25 SMMLV`, panel desplegable de provisiones de prestaciones sociales y costo total empleador (ARL Riesgo I–V y exoneración Art. 114-1 E.T.), copia en texto plano, barra móvil fija e impresión/PDF con detalle de turnos.
 
 ## Desarrollo local
 
@@ -43,27 +44,30 @@ Para activarlo en tu repositorio:
 ```text
 .
 ├── .github/workflows/
-│   └── deploy.yml                # CI (pruebas) y despliegue a GitHub Pages
-├── index.html                    # Punto de entrada con metadatos SEO
+│   └── deploy.yml                    # CI (pruebas) y despliegue a GitHub Pages
+├── index.html                        # Punto de entrada con metadatos SEO
+├── jsconfig.json                     # Verificación de tipos JS/JSDoc
 ├── src/
 │   ├── lib/
-│   │   └── payroll.js            # Motor puro de cálculo de nómina y festivos
+│   │   ├── payroll.js                # Motor puro de nómina, festivos, prestaciones y costo empresa
+│   │   └── storage.js                # Persistencia localStorage y enlaces compartibles
 │   ├── components/
-│   │   ├── SalaryConfig.jsx      # Salario, auxilio, quincena y reglas vigentes
-│   │   ├── ShiftPresets.jsx      # Presets de turno rápido
-│   │   ├── DayScheduleTable.jsx  # Horario diario con insignias de festivos
-│   │   └── PayslipCard.jsx       # Desprendible en vivo, copiar e imprimir
+│   │   ├── SalaryConfig.jsx          # Salario en COP formateado, SMMLV, quincena y reglas vigentes
+│   │   ├── ShiftPresets.jsx          # Presets de turno rápido (incluye 2×2×2)
+│   │   ├── DayScheduleTable.jsx      # Horario diario memoizado, badges de recargos y novedades
+│   │   ├── PayslipCard.jsx           # Desprendible en vivo, copiar, compartir e imprimir
+│   │   └── BenefitsAndCostCard.jsx   # Provisión de prestaciones sociales y costo empleador
 │   ├── App.jsx
-│   ├── index.css                 # Tailwind CSS v4 + estilos de impresión
+│   ├── index.css                     # Tailwind CSS v4 + estilos de impresión y disclosure
 │   └── main.jsx
 ├── tests/
-│   └── salary.test.js            # Pruebas unitarias (node:test)
+│   └── salary.test.js                # Pruebas unitarias (node:test)
 └── vite.config.js
 ```
 
 ## Nota
 
-El cálculo es una estimación informativa basada en las reglas generales del CST (incluye salud, pensión y fondo de solidaridad pensional) y no sustituye la liquidación oficial de nómina (no incluye retención en la fuente, incapacidades ni bonificaciones extralegales).
+El cálculo es una estimación informativa basada en las reglas generales del CST (incluye salud, pensión, fondo de solidaridad pensional, novedades y provisiones) y no sustituye la liquidación oficial de nómina (no incluye retención en la fuente ni bonificaciones extralegales).
 
 ## Licencia
 

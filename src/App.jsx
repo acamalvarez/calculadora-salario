@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Calculator, ArrowDown } from 'lucide-react';
 import {
   getLegalValuesForDate,
@@ -13,6 +13,7 @@ import {
   formatCOP,
 } from './lib/payroll.js';
 import {
+  EMPTY_NOVEDADES,
   PRESET_DEFAULTS,
   buildDaysForPreset,
   serializeStateToParams,
@@ -24,6 +25,7 @@ import SalaryConfig from './components/SalaryConfig.jsx';
 import ShiftPresets from './components/ShiftPresets.jsx';
 import DayScheduleTable from './components/DayScheduleTable.jsx';
 import PayslipCard from './components/PayslipCard.jsx';
+import BenefitsAndCostCard from './components/BenefitsAndCostCard.jsx';
 
 function resolveInitialState() {
   if (typeof window !== 'undefined' && window.location.search) {
@@ -50,6 +52,7 @@ function resolveInitialState() {
     }),
     compensatorio: '0',
     compensatorioMode: 'habitual',
+    novedades: { ...EMPTY_NOVEDADES },
   };
 }
 
@@ -66,6 +69,7 @@ export default function App() {
   const [days, setDays] = useState(initial.days);
   const [compensatorio, setCompensatorio] = useState(initial.compensatorio);
   const [compensatorioMode, setCompensatorioMode] = useState(initial.compensatorioMode);
+  const [novedades, setNovedades] = useState(initial.novedades || { ...EMPTY_NOVEDADES });
 
   const workWeekDays = skipSaturdays ? 5 : 6;
 
@@ -81,6 +85,7 @@ export default function App() {
       days,
       compensatorio,
       compensatorioMode,
+      novedades,
     });
   }, [
     salaryMonth,
@@ -93,6 +98,7 @@ export default function App() {
     days,
     compensatorio,
     compensatorioMode,
+    novedades,
   ]);
 
   const payroll = useMemo(() => {
@@ -104,6 +110,7 @@ export default function App() {
       compensatorioMode,
       workWeekDays,
       flexibleSchedule: skipSaturdays && flexibleSchedule,
+      novedades,
     });
   }, [
     salaryMonth,
@@ -114,6 +121,7 @@ export default function App() {
     workWeekDays,
     skipSaturdays,
     flexibleSchedule,
+    novedades,
   ]);
 
   function handleStartDateChange(newDate) {
@@ -269,7 +277,7 @@ export default function App() {
     setCompensatorio('0');
   }
 
-  function handleUpdateDay(index, field, value) {
+  const handleUpdateDay = useCallback((index, field, value) => {
     setDays((prev) =>
       prev.map((day, i) => {
         if (i !== index) return day;
@@ -280,9 +288,9 @@ export default function App() {
         };
       })
     );
-  }
+  }, []);
 
-  function handleCopyDayToWorked(sourceIndex) {
+  const handleCopyDayToWorked = useCallback((sourceIndex) => {
     setDays((prev) => {
       const source = prev[sourceIndex];
       if (!source) return prev;
@@ -300,7 +308,12 @@ export default function App() {
         };
       });
     });
-  }
+  }, []);
+
+  const handleUpdateNovedad = useCallback((field, rawValue) => {
+    const parsed = Math.max(0, Math.floor(Number(rawValue) || 0));
+    setNovedades((prev) => ({ ...prev, [field]: parsed }));
+  }, []);
 
   function handleGetShareUrl() {
     const query = serializeStateToParams({
@@ -313,6 +326,7 @@ export default function App() {
       flexibleSchedule,
       compensatorio,
       compensatorioMode,
+      novedades,
       days,
     });
     const base =
@@ -396,6 +410,10 @@ export default function App() {
               onCompensatorioModeChange={setCompensatorioMode}
               totalHorasDominicales={payroll.totalHorasDominicales}
               compensatorioError={payroll.compensatorioError}
+              novedades={novedades}
+              onUpdateNovedad={handleUpdateNovedad}
+              novedadesError={payroll.novedadesError}
+              diasQuincena={payroll.diasQuincena}
               overtimeDailyExceeded={payroll.overtimeDailyExceeded}
               overtimeWeeklyExceeded={payroll.overtimeWeeklyExceeded}
             />
@@ -409,6 +427,7 @@ export default function App() {
               days={days}
               onGetShareUrl={handleGetShareUrl}
             />
+            <BenefitsAndCostCard payroll={payroll} />
           </div>
         </div>
       </main>
@@ -441,7 +460,7 @@ export default function App() {
       <footer className="no-print border-t border-slate-200/80 bg-white mt-12 pb-20 lg:pb-0">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 text-xs text-slate-500 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <p>
-            Cálculo estimado de carácter informativo. Incluye salud, pensión y fondo de solidaridad pensional; no incluye retención en la fuente ni novedades adicionales.
+            Cálculo estimado de carácter informativo. Incluye salud, pensión, fondo de solidaridad pensional, novedades y provisiones; no incluye retención en la fuente.
           </p>
           <a
             href="https://github.com/acamalvarez/calculadora-salario"
