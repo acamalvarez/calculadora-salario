@@ -7,12 +7,21 @@ import {
   buildInitialDays,
   calculatePayroll,
   getHorasOrdinariasDia,
+  getNetWorkedHours,
+  normalizeHalfHour,
   convertInputDate,
 } from './lib/payroll.js';
 import SalaryConfig from './components/SalaryConfig.jsx';
 import ShiftPresets from './components/ShiftPresets.jsx';
 import DayScheduleTable from './components/DayScheduleTable.jsx';
 import PayslipCard from './components/PayslipCard.jsx';
+
+const PRESET_DEFAULTS = {
+  office: { startHour: 8, endHour: 17, lunchHours: 1 },
+  morning: { startHour: 6, endHour: null, lunchHours: 0 },
+  afternoon: { startHour: 14, endHour: null, lunchHours: 0 },
+  night: { startHour: 22, endHour: null, lunchHours: 0 },
+};
 
 export default function App() {
   const initialDate = useMemo(() => getInitialQuincenaDate(), []);
@@ -21,10 +30,19 @@ export default function App() {
   const [auxilioTransporte, setAuxilioTransporte] = useState(String(AUXILIO_TRANSPORTE_2026));
   const [startDate, setStartDate] = useState(initialDate);
   const [skipRestDays, setSkipRestDays] = useState(true);
+  const [skipSaturdays, setSkipSaturdays] = useState(false);
+  const [activePreset, setActivePreset] = useState('morning');
   const [days, setDays] = useState(() =>
-    buildInitialDays(initialDate, { skipSundaysAndHolidays: true, startHour: 6 })
+    buildInitialDays(initialDate, {
+      skipSundaysAndHolidays: true,
+      skipSaturdays: false,
+      startHour: 6,
+      lunchHours: 0,
+    })
   );
   const [compensatorio, setCompensatorio] = useState('0');
+
+  const workWeekDays = skipSaturdays ? 5 : 6;
 
   const payroll = useMemo(() => {
     return calculatePayroll({
@@ -32,13 +50,23 @@ export default function App() {
       auxilioTransporteMonth: parseFloat(auxilioTransporte) || 0,
       days,
       compensatorio: parseFloat(compensatorio) || 0,
+      workWeekDays,
     });
-  }, [salaryMonth, auxilioTransporte, days, compensatorio]);
+  }, [salaryMonth, auxilioTransporte, days, compensatorio, workWeekDays]);
 
   function handleStartDateChange(newDate) {
     if (!newDate) return;
     setStartDate(newDate);
-    setDays(buildInitialDays(newDate, { skipSundaysAndHolidays: skipRestDays, startHour: 6 }));
+    const presetConfig = PRESET_DEFAULTS[activePreset] || PRESET_DEFAULTS.morning;
+    setDays(
+      buildInitialDays(newDate, {
+        skipSundaysAndHolidays: skipRestDays,
+        skipSaturdays,
+        startHour: presetConfig.startHour,
+        endHour: presetConfig.endHour,
+        lunchHours: presetConfig.lunchHours,
+      })
+    );
     setCompensatorio('0');
   }
 
@@ -55,28 +83,78 @@ export default function App() {
     setAuxilioTransporte(String(AUXILIO_TRANSPORTE_2026));
   }
 
-  function handleApplyPreset(startHour) {
+  function handleApplyPreset(preset) {
+    const nextSkipSaturdays = preset.forceSkipSaturdays ? true : skipSaturdays;
+    const nextWorkWeekDays = nextSkipSaturdays ? 5 : 6;
+
+    if (preset.forceSkipSaturdays && !skipSaturdays) {
+      setSkipSaturdays(true);
+    }
+    setActivePreset(preset.key);
+
     setDays((prev) =>
       prev.map((day) => {
-        const defaultHours = getHorasOrdinariasDia(convertInputDate(day.date));
-        return {
+        const dateObj = convertInputDate(day.date);
+        const defaultHours = getHorasOrdinariasDia(dateObj, nextWorkWeekDays);
+        const startHour = preset.startHour;
+        const lunchHours = preset.lunchHours ?? 0;
+        const endHour =
+          preset.endHour !== null && preset.endHour !== undefined
+            ? preset.endHour
+            : normalizeHalfHour(startHour + defaultHours + lunchHours, startHour);
+        const shouldRest =
+          (skipRestDays && day.isRestDay) || (nextSkipSaturdays && day.isSaturday);
+
+        const updated = {
           ...day,
+          worked: !shouldRest,
           startHour,
-          numHours: skipRestDays && day.isRestDay ? 0 : defaultHours,
+          endHour,
+          lunchHours,
+        };
+        return {
+          ...updated,
+          numHours: getNetWorkedHours(updated),
         };
       })
     );
     setCompensatorio('0');
   }
 
+  function handleToggleSkipSaturdays(checked) {
+    setSkipSaturdays(checked);
+    setDays((prev) =>
+      prev.map((day) => {
+        if (!day.isSaturday) return day;
+        const shouldRest = checked || (skipRestDays && day.isRestDay);
+        const updated = {
+          ...day,
+          worked: !shouldRest,
+        };
+        return {
+          ...updated,
+          numHours: getNetWorkedHours(updated),
+        };
+      })
+    );
+  }
+
   function handleClearAll() {
-    setDays((prev) => prev.map((day) => ({ ...day, numHours: 0 })));
+    setActivePreset(null);
+    setDays((prev) => prev.map((day) => ({ ...day, worked: false, numHours: 0 })));
     setCompensatorio('0');
   }
 
   function handleUpdateDay(index, field, value) {
     setDays((prev) =>
-      prev.map((day, i) => (i === index ? { ...day, [field]: value } : day))
+      prev.map((day, i) => {
+        if (i !== index) return day;
+        const updated = { ...day, [field]: value };
+        return {
+          ...updated,
+          numHours: getNetWorkedHours(updated),
+        };
+      })
     );
   }
 
@@ -119,7 +197,11 @@ export default function App() {
 
             <ShiftPresets
               skipRestDays={skipRestDays}
+              skipSaturdays={skipSaturdays}
+              ordinaryHoursPerDay={payroll.ordinaryHoursPerDay}
+              activePreset={activePreset}
               onToggleSkipRestDays={setSkipRestDays}
+              onToggleSkipSaturdays={handleToggleSkipSaturdays}
               onApplyPreset={handleApplyPreset}
               onClearAll={handleClearAll}
             />
