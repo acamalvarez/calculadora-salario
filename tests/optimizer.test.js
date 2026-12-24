@@ -308,7 +308,7 @@ test('buildComparisonSummary formats team and annual figures clearly', () => {
   const cmp = compareMonthlyScenarios(simA, simB);
   const summary = buildComparisonSummary(simA, simB, cmp);
 
-  assert.match(summary, /Comparativa de turnos \(What-If\)/);
+  assert.match(summary, /Comparativa de turnos ·/);
   assert.match(summary, /Equipo de 5 empleados/);
   assert.match(summary, /Ahorro con Escenario B/);
   assert.match(summary, /Proyección 12 meses/);
