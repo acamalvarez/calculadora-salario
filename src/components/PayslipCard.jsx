@@ -213,8 +213,15 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
             </tr>
 
             <tr>
-              <td className="py-2.5 text-slate-700">Salud</td>
-              <td className="py-2.5 text-right text-slate-500 tabular-nums">4%</td>
+              <td className="py-2.5 text-slate-700">
+                Salud
+                {payroll.is2027HealthReform && (payroll.saludRate ?? 0.04) > 0.04 && (
+                  <span className="ml-1.5 text-[11px] text-slate-400">· Ley Rescate 2027</span>
+                )}
+              </td>
+              <td className="py-2.5 text-right text-slate-500 tabular-nums">
+                {Number(((payroll.saludRate ?? 0.04) * 100).toFixed(1))}%
+              </td>
               <td className="py-2.5 text-right font-medium text-rose-700 tabular-nums whitespace-nowrap">
                 -{formatCOP(payroll.salud)}
               </td>

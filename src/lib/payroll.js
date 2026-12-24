@@ -393,6 +393,26 @@ export function getFspRate(monthlyIbc, smmlv) {
   return 0.02;
 }
 
+// Ley de Rescate Económico (reforma tributaria 2026, Arts. 23 y 25 · vigencia prevista 1 ene 2027)
+export function is2027HealthReformActive(date = new Date()) {
+  const dateObj = date instanceof Date ? date : convertInputDate(String(date));
+  return convertDate(dateObj) >= '2027-01-01';
+}
+
+// Cotización a salud del empleado dependiente (Art. 204 Ley 100/1993):
+// 4% fijo hasta 2026; desde 2027 tarifa progresiva (4% a 6,5%) sobre todo el IBC según SMMLV.
+export function getEmployeeHealthRate(monthlyIbc, smmlv, date = new Date()) {
+  if (!is2027HealthReformActive(date)) return 0.04;
+  if (!Number.isFinite(monthlyIbc) || !Number.isFinite(smmlv) || smmlv <= 0) return 0.04;
+  const ratio = monthlyIbc / smmlv;
+  const eps = 1e-9;
+  if (ratio <= 3 + eps) return 0.04;
+  if (ratio <= 4 + eps) return 0.045;
+  if (ratio <= 10 + eps) return 0.055;
+  if (ratio <= 20 + eps) return 0.06;
+  return 0.065;
+}
+
 // En nómina colombiana el mes comercial es de 30 días (7 semanal, 10 decadal, 15 quincenal, 30 mensual)
 export function getDiasPeriodo(startDateObj, periodType = 'quincenal') {
   const safePeriod = normalizePeriodType(periodType);
@@ -845,9 +865,11 @@ export function calculatePayroll({
       : Math.max(0, baseSalarial);
   const ibcCapped = maxIbcPeriod > 0 && baseSalarial > maxIbcPeriod;
   const monthlyEquivalentIbc = diasCotizados > 0 ? (ibc / diasCotizados) * 30 : 0;
+  const is2027HealthReform = is2027HealthReformActive(referenceDate);
+  const saludRate = getEmployeeHealthRate(monthlyEquivalentIbc, smmlv, referenceDate);
   const fspRate = getFspRate(monthlyEquivalentIbc, smmlv);
 
-  const salud = ibc * 0.04;
+  const salud = ibc * saludRate;
   const pension = ibc * 0.04;
   const fsp = ibc * fspRate;
   const totalDeducciones = salud + pension + fsp;
@@ -892,6 +914,7 @@ export function calculatePayroll({
     ibcCapped,
     monthlyEquivalentIbc,
     totalDevengado,
+    saludRate,
     salud,
     pension,
     fspRate,
@@ -903,6 +926,7 @@ export function calculatePayroll({
     legalValuesYear: legalValues.year,
     requestedYear: legalValues.requestedYear,
     legalValuesClamped: legalValues.isClamped,
+    is2027HealthReform,
     exceedsTwoSmmlv: safeAuxilio > 0 && safeSalary > 2 * smmlv,
     compensatorioError,
     overtimeDailyExceeded,
@@ -921,7 +945,7 @@ export const ARL_RISK_RATES = {
   5: { label: 'Riesgo V (6,960%)', rate: 0.0696 },
 };
 
-// Provisión quincenal de prestaciones sociales y costo total empleador (CST + Art. 114-1 E.T.)
+// Provisión de prestaciones sociales y costo total empleador (CST + Art. 114-1 E.T.)
 export function calculateBenefitsAndEmployerCost(
   payroll,
   { arlRiskClass = 1, exonerated = true } = {}
@@ -930,6 +954,9 @@ export function calculateBenefitsAndEmployerCost(
   const arlRate = ARL_RISK_RATES[safeRisk].rate;
   const ibc = Math.max(0, payroll.ibc || 0);
   const totalDevengado = Math.max(0, payroll.totalDevengado || 0);
+  const smmlv = payroll.smmlv || SMMLV_2026;
+  const monthlyIbc = payroll.monthlyEquivalentIbc || 0;
+  const is2027Reform = Boolean(payroll.is2027HealthReform);
 
   // Prestaciones sociales (CST Arts. 192, 249, 306)
   // Vacaciones excluyen horas extras, dominicales/festivos y auxilio de transporte (CST Art. 192)
@@ -945,15 +972,48 @@ export function calculateBenefitsAndEmployerCost(
   const vacaciones = baseVacaciones / 24;
   const totalPrestaciones = prima + cesantias + interesesCesantias + vacaciones;
 
-  // Aportes empleador (Exoneración Art. 114-1 E.T. aplica cuando salario/IBC mensual < 10 SMMLV)
-  const appliesExoneration =
-    Boolean(exonerated) && (payroll.monthlyEquivalentIbc || 0) < 10 * (payroll.smmlv || SMMLV_2026);
-  const saludEmpleador = appliesExoneration ? 0 : ibc * 0.085;
+  // Aportes empleador (Art. 114-1 E.T.):
+  // Hasta 2026: exonerado si IBC mensual < 10 SMMLV; si no, 8,5% salud, 2% SENA, 3% ICBF sobre todo el IBC.
+  // Desde 2027 (Ley de Rescate Económico Art. 23): exonerado hasta 3 SMMLV; sobre el exceso
+  // aplica tarifa marginal de 15% salud, 3% SENA y 5% ICBF (no exonerados siguen con 8,5%/2%/3% pleno).
+  const eps = 1e-6;
+  let appliesExoneration = false;
+  let exonerationMode = 'none';
+  let employerExcessIbc = 0;
+  let saludEmpleador = 0;
+  let sena = 0;
+  let icbf = 0;
+
+  if (is2027Reform) {
+    if (exonerated) {
+      if (monthlyIbc <= 3 * smmlv + eps) {
+        appliesExoneration = true;
+        exonerationMode = 'full';
+      } else {
+        const diasCotizados = payroll.diasCotizados ?? payroll.diasPeriodo ?? payroll.diasQuincena ?? 30;
+        const thresholdPeriod = diasCotizados > 0 ? ((3 * smmlv) / 30) * diasCotizados : 0;
+        employerExcessIbc = Math.max(0, ibc - thresholdPeriod);
+        exonerationMode = 'marginal_2027';
+        saludEmpleador = employerExcessIbc * 0.15;
+        sena = employerExcessIbc * 0.03;
+        icbf = employerExcessIbc * 0.05;
+      }
+    } else {
+      saludEmpleador = ibc * 0.085;
+      sena = ibc * 0.02;
+      icbf = ibc * 0.03;
+    }
+  } else {
+    appliesExoneration = Boolean(exonerated) && monthlyIbc < 10 * smmlv;
+    exonerationMode = appliesExoneration ? 'full' : 'none';
+    saludEmpleador = appliesExoneration ? 0 : ibc * 0.085;
+    sena = appliesExoneration ? 0 : ibc * 0.02;
+    icbf = appliesExoneration ? 0 : ibc * 0.03;
+  }
+
   const pensionEmpleador = ibc * 0.12;
   const arl = ibc * arlRate;
   const caja = ibc * 0.04;
-  const sena = appliesExoneration ? 0 : ibc * 0.02;
-  const icbf = appliesExoneration ? 0 : ibc * 0.03;
   const totalAportesEmpleador = saludEmpleador + pensionEmpleador + arl + caja + sena + icbf;
 
   const costoTotalEmpresa = totalDevengado + totalAportesEmpleador + totalPrestaciones;
@@ -962,6 +1022,10 @@ export function calculateBenefitsAndEmployerCost(
     arlRiskClass: safeRisk,
     arlRate,
     appliesExoneration,
+    exonerationMode,
+    exonerationThresholdSmmlv: is2027Reform ? 3 : 10,
+    employerExcessIbc,
+    is2027HealthReform: is2027Reform,
     prestaciones: {
       prima,
       cesantias,
@@ -1114,7 +1178,8 @@ export function buildPlainTextSummary(payroll, startDate, endDate) {
   lines.push(
     `DEDUCCIONES${payroll.ibcCapped ? ' (IBC tope 25 SMMLV)' : ''}:`
   );
-  lines.push(`- Salud (4%): -${formatCOP(payroll.salud)}`);
+  const saludPct = Number(((payroll.saludRate ?? 0.04) * 100).toFixed(1));
+  lines.push(`- Salud (${saludPct}%): -${formatCOP(payroll.salud)}`);
   lines.push(`- Pensión (4%): -${formatCOP(payroll.pension)}`);
   if (payroll.fsp > 0) {
     const fspPct = Number((payroll.fspRate * 100).toFixed(1));

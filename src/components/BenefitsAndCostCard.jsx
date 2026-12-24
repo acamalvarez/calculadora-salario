@@ -46,7 +46,11 @@ export default function BenefitsAndCostCard({ payroll }) {
               onChange={(e) => setExonerated(e.target.checked)}
               className="h-4 w-4 rounded border-slate-300 text-sky-700"
             />
-            <span>Exonerado Art. 114-1 E.T. (&lt; 10 SMMLV)</span>
+            <span>
+              {summary.is2027HealthReform
+                ? 'Exonerado Art. 114-1 E.T. (≤ 3 SMMLV · marginal)'
+                : 'Exonerado Art. 114-1 E.T. (< 10 SMMLV)'}
+            </span>
           </label>
 
           <div className="flex items-center gap-1.5">
@@ -105,7 +109,9 @@ export default function BenefitsAndCostCard({ payroll }) {
           <dl className="divide-y divide-slate-100 tabular-nums">
             <div className="flex justify-between py-1.5">
               <dt className="text-slate-600">
-                Salud (8,5%){summary.appliesExoneration ? ' · Exonerado' : ''}
+                {summary.exonerationMode === 'marginal_2027'
+                  ? 'Salud (15% s/ exceso > 3 SMMLV)'
+                  : `Salud (8,5%)${summary.appliesExoneration ? ' · Exonerado' : ''}`}
               </dt>
               <dd className="font-medium text-slate-900">{formatCOP(summary.aportesEmpleador.salud)}</dd>
             </div>
@@ -126,11 +132,19 @@ export default function BenefitsAndCostCard({ payroll }) {
             {!summary.appliesExoneration && (
               <>
                 <div className="flex justify-between py-1.5">
-                  <dt className="text-slate-600">SENA (2%)</dt>
+                  <dt className="text-slate-600">
+                    {summary.exonerationMode === 'marginal_2027'
+                      ? 'SENA (3% s/ exceso > 3 SMMLV)'
+                      : 'SENA (2%)'}
+                  </dt>
                   <dd className="font-medium text-slate-900">{formatCOP(summary.aportesEmpleador.sena)}</dd>
                 </div>
                 <div className="flex justify-between py-1.5">
-                  <dt className="text-slate-600">ICBF (3%)</dt>
+                  <dt className="text-slate-600">
+                    {summary.exonerationMode === 'marginal_2027'
+                      ? 'ICBF (5% s/ exceso > 3 SMMLV)'
+                      : 'ICBF (3%)'}
+                  </dt>
                   <dd className="font-medium text-slate-900">{formatCOP(summary.aportesEmpleador.icbf)}</dd>
                 </div>
               </>
