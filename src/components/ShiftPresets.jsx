@@ -1,7 +1,13 @@
 import { Briefcase, Sun, Sunset, Moon, RefreshCw, RotateCcw } from 'lucide-react';
-import { formatHalfHour, normalizeHalfHour } from '../lib/payroll.js';
+import {
+  PERIOD_META,
+  formatHalfHour,
+  normalizeHalfHour,
+  normalizePeriodType,
+} from '../lib/payroll.js';
 
 export default function ShiftPresets({
+  periodType = 'quincenal',
   skipRestDays,
   skipSaturdays,
   flexibleSchedule,
@@ -14,6 +20,7 @@ export default function ShiftPresets({
   onApplyPreset,
   onClearAll,
 }) {
+  const periodMeta = PERIOD_META[normalizePeriodType(periodType)];
   const presets = [
     {
       id: 'preset-office',
@@ -84,7 +91,7 @@ export default function ShiftPresets({
             2. Turno rápido
           </h2>
           <p className="text-sm text-slate-500">
-            Aplica un horario a toda la quincena y luego ajusta días puntuales en bloques de 30 min.
+            Aplica un horario a {periodMeta.allNoun} y luego ajusta días puntuales en bloques de 30 min.
           </p>
         </div>
       </div>

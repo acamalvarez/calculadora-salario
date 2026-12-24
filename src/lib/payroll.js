@@ -42,6 +42,73 @@ export const HOUR_CATEGORY_LABELS = {
   extra_dominical_nocturna: 'Extra dominical / festivo nocturno',
 };
 
+export const PERIOD_TYPES = ['semanal', 'decadal', 'quincenal', 'mensual'];
+
+export const PERIOD_META = {
+  semanal: {
+    key: 'semanal',
+    label: 'Semanal',
+    ofNoun: 'de la semana',
+    inThisNoun: 'en esta semana',
+    allNoun: 'toda la semana',
+    choosePrompt: 'Ingresa tu salario mensual y elige la semana a liquidar.',
+    startDateLabel: 'Fecha de inicio de la semana',
+    prevLabel: 'Semana anterior',
+    nextLabel: 'Semana siguiente',
+    basicLabel: 'Salario básico semanal',
+    provisionScope: 'semana',
+    defaultCommercialDays: 7,
+  },
+  decadal: {
+    key: 'decadal',
+    label: '10 días',
+    ofNoun: 'del periodo (10 días)',
+    inThisNoun: 'en este periodo',
+    allNoun: 'todo el periodo',
+    choosePrompt: 'Ingresa tu salario mensual y elige el periodo de 10 días a liquidar.',
+    startDateLabel: 'Fecha de inicio del periodo',
+    prevLabel: 'Periodo anterior',
+    nextLabel: 'Periodo siguiente',
+    basicLabel: 'Salario básico (10 días)',
+    provisionScope: '10 días',
+    defaultCommercialDays: 10,
+  },
+  quincenal: {
+    key: 'quincenal',
+    label: 'Quincenal',
+    ofNoun: 'de la quincena',
+    inThisNoun: 'en esta quincena',
+    allNoun: 'toda la quincena',
+    choosePrompt: 'Ingresa tu salario mensual y elige la quincena a liquidar.',
+    startDateLabel: 'Fecha de inicio de la quincena',
+    prevLabel: 'Quincena anterior',
+    nextLabel: 'Quincena siguiente',
+    basicLabel: 'Salario básico quincenal',
+    provisionScope: 'quincena',
+    defaultCommercialDays: 15,
+  },
+  mensual: {
+    key: 'mensual',
+    label: 'Mensual',
+    ofNoun: 'del mes',
+    inThisNoun: 'en este mes',
+    allNoun: 'todo el mes',
+    choosePrompt: 'Ingresa tu salario mensual y elige el mes a liquidar.',
+    startDateLabel: 'Fecha de inicio del mes',
+    prevLabel: 'Mes anterior',
+    nextLabel: 'Mes siguiente',
+    basicLabel: 'Salario básico mensual',
+    provisionScope: 'mes',
+    defaultCommercialDays: 30,
+  },
+};
+
+export function normalizePeriodType(periodType) {
+  return Object.prototype.hasOwnProperty.call(PERIOD_META, periodType)
+    ? periodType
+    : 'quincenal';
+}
+
 const festivosPorAnio = new Map();
 
 export function addDays(date, days) {
@@ -67,16 +134,49 @@ export function convertDate(date) {
   return `${year}-${month}-${day}`;
 }
 
-export function getInitialQuincenaDate(today = new Date()) {
-  const year = today.getFullYear();
-  const month = String(today.getMonth() + 1).padStart(2, '0');
-  const day = today.getDate() < 16 ? '01' : '16';
-  return `${year}-${month}-${day}`;
-}
-
 export function getIsoWeekKey(date) {
   const dayFromMonday = (date.getDay() + 6) % 7;
   return convertDate(addDays(date, -dayFromMonday));
+}
+
+function resolveSafeDate(dateOrStr) {
+  if (dateOrStr instanceof Date && !Number.isNaN(dateOrStr.getTime())) {
+    return new Date(dateOrStr.getFullYear(), dateOrStr.getMonth(), dateOrStr.getDate());
+  }
+  if (typeof dateOrStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateOrStr)) {
+    const parsed = convertInputDate(dateOrStr);
+    if (!Number.isNaN(parsed.getTime())) return parsed;
+  }
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+export function snapDateToPeriodStart(dateOrStr, periodType = 'quincenal') {
+  const d = resolveSafeDate(dateOrStr);
+  const safePeriod = normalizePeriodType(periodType);
+  if (safePeriod === 'semanal') {
+    return getIsoWeekKey(d);
+  }
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const dayNum = d.getDate();
+  if (safePeriod === 'mensual') {
+    return `${year}-${month}-01`;
+  }
+  if (safePeriod === 'decadal') {
+    const cut = dayNum <= 10 ? '01' : dayNum <= 20 ? '11' : '21';
+    return `${year}-${month}-${cut}`;
+  }
+  const cut = dayNum < 16 ? '01' : '16';
+  return `${year}-${month}-${cut}`;
+}
+
+export function getInitialPeriodDate(today = new Date(), periodType = 'quincenal') {
+  return snapDateToPeriodStart(today, periodType);
+}
+
+export function getInitialQuincenaDate(today = new Date()) {
+  return getInitialPeriodDate(today, 'quincenal');
 }
 
 // Algoritmo gregoriano (Meeus/Jones/Butcher) para el Domingo de Pascua
@@ -293,22 +393,71 @@ export function getFspRate(monthlyIbc, smmlv) {
   return 0.02;
 }
 
-// En nómina colombiana el mes comercial es de 30 días (15 días por quincena completa)
-export function getDiasQuincena(startDateObj) {
+// En nómina colombiana el mes comercial es de 30 días (7 semanal, 10 decadal, 15 quincenal, 30 mensual)
+export function getDiasPeriodo(startDateObj, periodType = 'quincenal') {
+  const safePeriod = normalizePeriodType(periodType);
   const day = startDateObj.getDate();
+
+  if (safePeriod === 'semanal') {
+    return 7;
+  }
+
+  if (safePeriod === 'mensual') {
+    return Math.max(1, 30 - day + 1);
+  }
+
+  if (safePeriod === 'decadal') {
+    if (day <= 10) return 10 - day + 1;
+    if (day <= 20) return 20 - day + 1;
+    return Math.max(1, 30 - day + 1);
+  }
+
   if (day <= 15) {
     return 15 - day + 1;
   }
   return Math.max(1, 30 - day + 1);
 }
 
-export function buildQuincenaDates(startDateStr) {
+export function getDiasQuincena(startDateObj) {
+  return getDiasPeriodo(startDateObj, 'quincenal');
+}
+
+export function buildPeriodDates(startDateStr, periodType = 'quincenal') {
   if (!startDateStr) return [];
+  const safePeriod = normalizePeriodType(periodType);
   const parsedStart = convertInputDate(startDateStr);
   const year = parsedStart.getFullYear();
   const month = parsedStart.getMonth();
   const day = parsedStart.getDate();
   const dates = [];
+
+  if (safePeriod === 'semanal') {
+    for (let i = 0; i < 7; i++) {
+      dates.push(new Date(year, month, day + i));
+    }
+    return dates;
+  }
+
+  if (safePeriod === 'mensual') {
+    for (let i = 0; i < 31; i++) {
+      const candidate = new Date(year, month, day + i);
+      if (candidate.getMonth() === month) {
+        dates.push(candidate);
+      }
+    }
+    return dates;
+  }
+
+  if (safePeriod === 'decadal') {
+    const upperBound = day <= 10 ? 10 : day <= 20 ? 20 : 31;
+    for (let i = 0; i < 12; i++) {
+      const candidate = new Date(year, month, day + i);
+      if (candidate.getMonth() === month && candidate.getDate() <= upperBound) {
+        dates.push(candidate);
+      }
+    }
+    return dates;
+  }
 
   if (day <= 15) {
     for (let i = 0; i < 16; i++) {
@@ -329,9 +478,14 @@ export function buildQuincenaDates(startDateStr) {
   return dates;
 }
 
+export function buildQuincenaDates(startDateStr) {
+  return buildPeriodDates(startDateStr, 'quincenal');
+}
+
 export function buildInitialDays(
   startDateStr,
   {
+    periodType = 'quincenal',
     skipSundaysAndHolidays = true,
     skipSaturdays = false,
     startHour = 6,
@@ -344,7 +498,7 @@ export function buildInitialDays(
   const safeStart = normalizeHalfHour(startHour, 6);
   const safeLunch = Math.max(0, roundToHalf(lunchHours));
 
-  return buildQuincenaDates(startDateStr).map((dateObj) => {
+  return buildPeriodDates(startDateStr, periodType).map((dateObj) => {
     const dateStr = convertDate(dateObj);
     const holidayName = getHolidayName(dateObj);
     const dayOfWeek = dateObj.getDay();
@@ -461,12 +615,15 @@ export function calculatePayroll({
   salaryMonth,
   auxilioTransporteMonth,
   days,
+  periodType = 'quincenal',
   compensatorio = 0,
   compensatorioMode = 'habitual',
   workWeekDays = 6,
   flexibleSchedule = false,
   novedades = {},
 }) {
+  const safePeriodType = normalizePeriodType(periodType);
+  const periodMeta = PERIOD_META[safePeriodType];
   const safeSalary = Number.isFinite(salaryMonth) && salaryMonth > 0 ? salaryMonth : 0;
   const safeAuxilio = Number.isFinite(auxilioTransporteMonth) && auxilioTransporteMonth > 0 ? auxilioTransporteMonth : 0;
   const safeCompensatorio = Number.isFinite(compensatorio) ? compensatorio : 0;
@@ -626,7 +783,8 @@ export function calculatePayroll({
   const legalValues = getLegalValuesForDate(referenceDate);
   const smmlv = legalValues.smmlv;
   const auxilioTransporteLegal = legalValues.auxilioTransporte;
-  const diasQuincena = days.length > 0 ? getDiasQuincena(referenceDate) : 0;
+  const diasPeriodo = days.length > 0 ? getDiasPeriodo(referenceDate, safePeriodType) : 0;
+  const diasQuincena = diasPeriodo;
   const horasMensuales = getHorasMensuales(referenceDate);
   const horasSemanales = getHorasSemanales(referenceDate);
   const ordinaryHoursPerDay = getHorasOrdinariasDia(referenceDate, safeWorkWeekDays, safeFlexible);
@@ -642,8 +800,8 @@ export function calculatePayroll({
   const totalNovedadesRaw = rawAusencia + rawIncapEps + rawIncapArl + rawVacaciones;
 
   let novedadesError = null;
-  if (totalNovedadesRaw > diasQuincena) {
-    novedadesError = `El total de días de novedades (${totalNovedadesRaw}) no puede superar los días comerciales de la quincena (${diasQuincena}).`;
+  if (totalNovedadesRaw > diasPeriodo) {
+    novedadesError = `El total de días de novedades (${totalNovedadesRaw}) no puede superar los días comerciales ${periodMeta.ofNoun} (${diasPeriodo}).`;
   }
 
   const diasAusencia = novedadesError ? 0 : rawAusencia;
@@ -652,7 +810,7 @@ export function calculatePayroll({
   const diasVacaciones = novedadesError ? 0 : rawVacaciones;
   const totalNovedadesDias = diasAusencia + diasIncapEps + diasIncapArl + diasVacaciones;
 
-  const diasBasicoOrdinario = Math.max(0, diasQuincena - totalNovedadesDias);
+  const diasBasicoOrdinario = Math.max(0, diasPeriodo - totalNovedadesDias);
   const diasTransporte = diasBasicoOrdinario;
 
   // Incapacidad EPS: 66.67% del salario diario, con piso legal de 1 SMMLV/30 (Sentencia C-543/2007)
@@ -679,7 +837,7 @@ export function calculatePayroll({
   const totalDevengado = baseSalarial + pagoDiasTransporte;
 
   // Tope IBC 25 SMMLV (Ley 797 de 2003 Art. 5) y Fondo de Solidaridad Pensional (>= 4 SMMLV)
-  const diasCotizados = Math.max(0, diasQuincena - diasAusencia);
+  const diasCotizados = Math.max(0, diasPeriodo - diasAusencia);
   const maxIbcPeriod = diasCotizados > 0 ? ((25 * smmlv) / 30) * diasCotizados : 0;
   const ibc =
     maxIbcPeriod > 0
@@ -696,11 +854,13 @@ export function calculatePayroll({
   const salarioTotal = baseSalarial - totalDeducciones + pagoDiasTransporte;
 
   return {
+    periodType: safePeriodType,
     sumTotalTipoHora,
     pagoPorTipoHora,
     dayBreakdowns,
     pagoHoras,
     totalHorasDominicales,
+    diasPeriodo,
     diasQuincena,
     diasBasicoOrdinario,
     diasTransporte,
@@ -710,6 +870,7 @@ export function calculatePayroll({
     ordinaryHoursPerDay,
     workWeekDays: safeWorkWeekDays,
     flexibleSchedule: safeFlexible,
+    salaryDay,
     salaryHour,
     pagoDias,
     pagoIncapEps,
@@ -821,12 +982,33 @@ export function calculateBenefitsAndEmployerCost(
   };
 }
 
-export function getAdjacentQuincenaDate(startDateStr, direction = 1) {
+export function getAdjacentPeriodDate(startDateStr, direction = 1, periodType = 'quincenal') {
   const base = startDateStr ? convertInputDate(startDateStr) : new Date();
+  const safePeriod = normalizePeriodType(periodType);
   const year = base.getFullYear();
   const month = base.getMonth();
-  const isFirstHalf = base.getDate() <= 15;
+  const day = base.getDate();
 
+  if (safePeriod === 'semanal') {
+    return convertDate(addDays(base, direction >= 0 ? 7 : -7));
+  }
+
+  if (safePeriod === 'mensual') {
+    return convertDate(new Date(year, direction >= 0 ? month + 1 : month - 1, 1));
+  }
+
+  if (safePeriod === 'decadal') {
+    if (direction >= 0) {
+      if (day <= 10) return convertDate(new Date(year, month, 11));
+      if (day <= 20) return convertDate(new Date(year, month, 21));
+      return convertDate(new Date(year, month + 1, 1));
+    }
+    if (day <= 10) return convertDate(new Date(year, month - 1, 21));
+    if (day <= 20) return convertDate(new Date(year, month, 1));
+    return convertDate(new Date(year, month, 11));
+  }
+
+  const isFirstHalf = day <= 15;
   if (direction >= 0) {
     if (isFirstHalf) {
       return convertDate(new Date(year, month, 16));
@@ -838,6 +1020,10 @@ export function getAdjacentQuincenaDate(startDateStr, direction = 1) {
     return convertDate(new Date(year, month - 1, 16));
   }
   return convertDate(new Date(year, month, 1));
+}
+
+export function getAdjacentQuincenaDate(startDateStr, direction = 1) {
+  return getAdjacentPeriodDate(startDateStr, direction, 'quincenal');
 }
 
 export function formatCOPInput(value) {
@@ -876,10 +1062,12 @@ export function formatCOP(amount) {
 }
 
 export function buildPlainTextSummary(payroll, startDate, endDate) {
-  const diasBasico = payroll.diasBasicoOrdinario ?? payroll.diasQuincena;
-  const diasTransp = payroll.diasTransporte ?? payroll.diasQuincena;
+  const periodMeta = PERIOD_META[normalizePeriodType(payroll.periodType)];
+  const diasPeriodo = payroll.diasPeriodo ?? payroll.diasQuincena;
+  const diasBasico = payroll.diasBasicoOrdinario ?? diasPeriodo;
+  const diasTransp = payroll.diasTransporte ?? diasPeriodo;
   const lines = [
-    `Desprendible estimado (${startDate} a ${endDate})`,
+    `Desprendible estimado · ${periodMeta.label} (${startDate} a ${endDate})`,
     `Divisor: ${payroll.horasMensuales} h/mes · Valor hora: ${formatCOP(payroll.salaryHour)}`,
     '',
     'DEVENGADO:',

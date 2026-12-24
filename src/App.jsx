@@ -2,8 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Calculator, ArrowDown } from 'lucide-react';
 import {
   getLegalValuesForDate,
-  getInitialQuincenaDate,
-  getAdjacentQuincenaDate,
+  getInitialPeriodDate,
+  getAdjacentPeriodDate,
+  snapDateToPeriodStart,
+  getDiasPeriodo,
+  normalizePeriodType,
   calculatePayroll,
   getHorasOrdinariasDia,
   getNetWorkedHours,
@@ -27,6 +30,18 @@ import DayScheduleTable from './components/DayScheduleTable.jsx';
 import PayslipCard from './components/PayslipCard.jsx';
 import BenefitsAndCostCard from './components/BenefitsAndCostCard.jsx';
 
+function clampNovedades(nov, maxDays) {
+  let remaining = Math.max(0, maxDays);
+  const next = {};
+  for (const key of ['ausenciaNoRemunerada', 'incapacidadEps', 'incapacidadArl', 'vacaciones']) {
+    const val = Math.max(0, Math.floor(Number(nov?.[key]) || 0));
+    const clamped = Math.min(val, remaining);
+    next[key] = clamped;
+    remaining -= clamped;
+  }
+  return next;
+}
+
 function resolveInitialState() {
   if (typeof window !== 'undefined' && window.location.search) {
     const fromUrl = deserializeStateFromParams(window.location.search);
@@ -36,9 +51,11 @@ function resolveInitialState() {
   const fromStorage = loadStateFromStorage();
   if (fromStorage) return fromStorage;
 
-  const initialDate = getInitialQuincenaDate();
+  const initialPeriod = 'quincenal';
+  const initialDate = getInitialPeriodDate(new Date(), initialPeriod);
   const initialLegal = getLegalValuesForDate(convertInputDate(initialDate));
   return {
+    periodType: initialPeriod,
     salaryMonth: String(initialLegal.smmlv),
     auxilioTransporte: String(initialLegal.auxilioTransporte),
     startDate: initialDate,
@@ -47,6 +64,7 @@ function resolveInitialState() {
     flexibleSchedule: false,
     activePreset: 'morning',
     days: buildDaysForPreset(initialDate, 'morning', {
+      periodType: initialPeriod,
       skipRestDays: true,
       skipSaturdays: false,
     }),
@@ -59,6 +77,7 @@ function resolveInitialState() {
 export default function App() {
   const initial = useMemo(() => resolveInitialState(), []);
 
+  const [periodType, setPeriodType] = useState(normalizePeriodType(initial.periodType));
   const [salaryMonth, setSalaryMonth] = useState(initial.salaryMonth);
   const [auxilioTransporte, setAuxilioTransporte] = useState(initial.auxilioTransporte);
   const [startDate, setStartDate] = useState(initial.startDate);
@@ -75,6 +94,7 @@ export default function App() {
 
   useEffect(() => {
     saveStateToStorage({
+      periodType,
       salaryMonth,
       auxilioTransporte,
       startDate,
@@ -88,6 +108,7 @@ export default function App() {
       novedades,
     });
   }, [
+    periodType,
     salaryMonth,
     auxilioTransporte,
     startDate,
@@ -106,6 +127,7 @@ export default function App() {
       salaryMonth: parseFloat(salaryMonth) || 0,
       auxilioTransporteMonth: parseFloat(auxilioTransporte) || 0,
       days,
+      periodType,
       compensatorio: parseFloat(compensatorio) || 0,
       compensatorioMode,
       workWeekDays,
@@ -116,6 +138,7 @@ export default function App() {
     salaryMonth,
     auxilioTransporte,
     days,
+    periodType,
     compensatorio,
     compensatorioMode,
     workWeekDays,
@@ -124,28 +147,63 @@ export default function App() {
     novedades,
   ]);
 
-  function handleStartDateChange(newDate) {
-    if (!newDate) return;
-    setStartDate(newDate);
+  function applyPeriodAndDate(nextPeriod, nextDate) {
+    if (!nextDate) return;
+    const safePeriod = normalizePeriodType(nextPeriod);
+    const nextMaxDays = getDiasPeriodo(convertInputDate(nextDate), safePeriod);
+    setPeriodType(safePeriod);
+    setStartDate(nextDate);
     setDays(
-      buildDaysForPreset(newDate, activePreset, {
+      buildDaysForPreset(nextDate, activePreset, {
+        periodType: safePeriod,
         skipRestDays,
         skipSaturdays,
       })
     );
     setCompensatorio('0');
+    setNovedades((prev) => clampNovedades(prev, nextMaxDays));
   }
 
-  function handleQuickQuincena(targetDay) {
+  function handlePeriodTypeChange(nextRawPeriod) {
+    const nextPeriod = normalizePeriodType(nextRawPeriod);
+    if (nextPeriod === periodType) return;
+    const snappedDate = snapDateToPeriodStart(startDate, nextPeriod);
+    applyPeriodAndDate(nextPeriod, snappedDate);
+  }
+
+  function handleStartDateChange(newDate) {
+    if (!newDate) return;
+    applyPeriodAndDate(periodType, newDate);
+  }
+
+  function handleQuickPeriod(action) {
+    if (periodType === 'semanal') {
+      const target =
+        action === 'align_monday'
+          ? snapDateToPeriodStart(startDate, 'semanal')
+          : getInitialPeriodDate(new Date(), 'semanal');
+      handleStartDateChange(target);
+      return;
+    }
+
+    if (periodType === 'mensual') {
+      const target =
+        action === 'first_of_month'
+          ? snapDateToPeriodStart(startDate, 'mensual')
+          : getInitialPeriodDate(new Date(), 'mensual');
+      handleStartDateChange(target);
+      return;
+    }
+
     const base = startDate ? convertInputDate(startDate) : new Date();
     const year = base.getFullYear();
     const month = String(base.getMonth() + 1).padStart(2, '0');
-    const dayStr = targetDay === 1 ? '01' : '16';
+    const dayStr = String(Number(action) || 1).padStart(2, '0');
     handleStartDateChange(`${year}-${month}-${dayStr}`);
   }
 
-  function handleStepQuincena(direction) {
-    handleStartDateChange(getAdjacentQuincenaDate(startDate, direction));
+  function handleStepPeriod(direction) {
+    handleStartDateChange(getAdjacentPeriodDate(startDate, direction, periodType));
   }
 
   function handleApplySmmlv() {
@@ -317,6 +375,7 @@ export default function App() {
 
   function handleGetShareUrl() {
     const query = serializeStateToParams({
+      periodType,
       salaryMonth,
       auxilioTransporte,
       startDate,
@@ -355,10 +414,10 @@ export default function App() {
             </div>
             <div>
               <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
-                Calculadora de Salario Quincenal
+                Calculadora de Salario
               </h1>
               <p className="text-xs sm:text-sm text-slate-500">
-                Colombia · Código Sustantivo del Trabajo, Ley 2101 de 2021 y Ley 2466 de 2025
+                Colombia · Semanal, 10 días, quincenal y mensual · CST, Ley 2101 y Ley 2466
               </p>
             </div>
           </div>
@@ -369,19 +428,22 @@ export default function App() {
         <div className="print-layout-reset grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="no-print lg:col-span-7 space-y-6">
             <SalaryConfig
+              periodType={periodType}
               salaryMonth={salaryMonth}
               auxilioTransporte={auxilioTransporte}
               startDate={startDate}
+              onPeriodTypeChange={handlePeriodTypeChange}
               onSalaryChange={setSalaryMonth}
               onAuxilioChange={setAuxilioTransporte}
               onStartDateChange={handleStartDateChange}
               onApplySmmlv={handleApplySmmlv}
-              onQuickQuincena={handleQuickQuincena}
-              onStepQuincena={handleStepQuincena}
+              onQuickPeriod={handleQuickPeriod}
+              onStepPeriod={handleStepPeriod}
               payroll={payroll}
             />
 
             <ShiftPresets
+              periodType={periodType}
               skipRestDays={skipRestDays}
               skipSaturdays={skipSaturdays}
               flexibleSchedule={flexibleSchedule}
@@ -400,6 +462,7 @@ export default function App() {
             />
 
             <DayScheduleTable
+              periodType={periodType}
               days={days}
               dayBreakdowns={payroll.dayBreakdowns}
               onUpdateDay={handleUpdateDay}
@@ -413,7 +476,7 @@ export default function App() {
               novedades={novedades}
               onUpdateNovedad={handleUpdateNovedad}
               novedadesError={payroll.novedadesError}
-              diasQuincena={payroll.diasQuincena}
+              diasPeriodo={payroll.diasPeriodo}
               overtimeDailyExceeded={payroll.overtimeDailyExceeded}
               overtimeWeeklyExceeded={payroll.overtimeWeeklyExceeded}
             />

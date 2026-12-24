@@ -2,17 +2,22 @@ import { useState } from 'react';
 import { Copy, Check, Printer, Share2 } from 'lucide-react';
 import {
   HOUR_CATEGORY_LABELS,
+  PERIOD_META,
   formatCOP,
   formatHalfHour,
   formatHours,
   getNetWorkedHours,
   crossesMidnight,
   buildPlainTextSummary,
+  normalizePeriodType,
 } from '../lib/payroll.js';
 
 export default function PayslipCard({ payroll, startDate, endDate, days = [], onGetShareUrl }) {
   const [copied, setCopied] = useState(false);
   const [shared, setShared] = useState(false);
+
+  const periodMeta = PERIOD_META[normalizePeriodType(payroll.periodType)];
+  const diasPeriodo = payroll.diasPeriodo ?? payroll.diasQuincena;
 
   async function handleCopy() {
     const summary = buildPlainTextSummary(payroll, startDate, endDate);
@@ -38,6 +43,8 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
   }
 
   const workedDays = days.filter((d) => d.worked !== false && getNetWorkedHours(d) > 0);
+  const compactPrint = workedDays.length > 16;
+  const printCellPy = compactPrint ? 'py-0.5' : 'py-1';
 
   return (
     <aside
@@ -47,7 +54,7 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
     >
       <div className="hidden print:block px-6 pt-5 pb-3 border-b border-slate-200">
         <p className="text-base font-extrabold text-slate-900">
-          Calculadora de Salario Quincenal · Colombia
+          Calculadora de Salario · Liquidación {periodMeta.label} · Colombia
         </p>
         <p className="text-xs text-slate-500">
           Desprendible estimado ({startDate} a {endDate}) · CST, Ley 2101 de 2021 y Ley 2466 de 2025
@@ -56,7 +63,7 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
 
       <div className="bg-slate-900 text-white px-6 py-5 print:bg-white print:text-slate-900 print:border-b print:border-slate-200">
         <p className="text-xs font-medium uppercase tracking-wider text-slate-400 print:text-slate-500">
-          Neto a pagar estimado
+          Neto a pagar estimado · {periodMeta.label}
         </p>
         <p
           id="net-salary-display"
@@ -66,7 +73,7 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
           {formatCOP(payroll.salarioTotal)}
         </p>
         <p className="mt-2 text-xs text-slate-300 print:text-slate-600 tabular-nums">
-          Periodo: {startDate} a {endDate} · {payroll.diasQuincena} días comerciales
+          Periodo: {startDate} a {endDate} · {diasPeriodo} días comerciales
         </p>
       </div>
 
@@ -102,9 +109,9 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
             </tr>
 
             <tr>
-              <td className="py-2.5 text-slate-700">Salario básico quincenal</td>
+              <td className="py-2.5 text-slate-700">{periodMeta.basicLabel}</td>
               <td className="py-2.5 text-right text-slate-500 tabular-nums whitespace-nowrap">
-                {payroll.diasBasicoOrdinario ?? payroll.diasQuincena} días
+                {payroll.diasBasicoOrdinario ?? diasPeriodo} días
               </td>
               <td className="py-2.5 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
                 {formatCOP(payroll.pagoDias)}
@@ -181,7 +188,7 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
               <tr>
                 <td className="py-2.5 text-slate-700">Auxilio de transporte</td>
                 <td className="py-2.5 text-right text-slate-500 tabular-nums whitespace-nowrap">
-                  {payroll.diasTransporte ?? payroll.diasQuincena} días
+                  {payroll.diasTransporte ?? diasPeriodo} días
                 </td>
                 <td className="py-2.5 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
                   {formatCOP(payroll.pagoDiasTransporte)}
@@ -245,18 +252,18 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
         </table>
 
         {workedDays.length > 0 && (
-          <div className="hidden print:block mt-6 pt-4 border-t border-slate-200">
+          <div className={`hidden print:block ${compactPrint ? 'mt-4 pt-3' : 'mt-6 pt-4'} border-t border-slate-200`}>
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
               Detalle de turnos laborados ({workedDays.length} días)
             </h3>
-            <table className="w-full text-xs">
+            <table className={`w-full ${compactPrint ? 'text-[11px]' : 'text-xs'}`}>
               <thead>
                 <tr className="text-left text-slate-500 border-b border-slate-200">
-                  <th scope="col" className="py-1">Fecha</th>
-                  <th scope="col" className="py-1">Horario</th>
-                  <th scope="col" className="py-1 text-right">Alm.</th>
-                  <th scope="col" className="py-1 text-right">Neto</th>
-                  <th scope="col" className="py-1 text-right">Recargos / Extras</th>
+                  <th scope="col" className={printCellPy}>Fecha</th>
+                  <th scope="col" className={printCellPy}>Horario</th>
+                  <th scope="col" className={`${printCellPy} text-right`}>Alm.</th>
+                  <th scope="col" className={`${printCellPy} text-right`}>Neto</th>
+                  <th scope="col" className={`${printCellPy} text-right`}>Recargos / Extras</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 tabular-nums">
@@ -265,18 +272,18 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
                   const nextDayTag = crossesMidnight(day.startHour, day.endHour) ? ' (+1d)' : '';
                   return (
                     <tr key={day.date}>
-                      <td className="py-1 text-slate-700">
+                      <td className={`${printCellPy} text-slate-700`}>
                         {day.date}
                         {day.holidayName ? ` · ${day.holidayName}` : day.isSunday ? ' · Dom' : ''}
                       </td>
-                      <td className="py-1 text-slate-700">
+                      <td className={`${printCellPy} text-slate-700`}>
                         {formatHalfHour(day.startHour)}–{formatHalfHour(day.endHour)}{nextDayTag}
                       </td>
-                      <td className="py-1 text-right text-slate-500">{formatHours(day.lunchHours)} h</td>
-                      <td className="py-1 text-right font-medium text-slate-800">
+                      <td className={`${printCellPy} text-right text-slate-500`}>{formatHours(day.lunchHours)} h</td>
+                      <td className={`${printCellPy} text-right font-medium text-slate-800`}>
                         {formatHours(getNetWorkedHours(day))} h
                       </td>
-                      <td className="py-1 text-right text-slate-800">
+                      <td className={`${printCellPy} text-right text-slate-800`}>
                         {bd && bd.extraPay > 0 ? formatCOP(bd.extraPay) : '—'}
                       </td>
                     </tr>

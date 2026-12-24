@@ -3,6 +3,7 @@ import {
   applyRotational2x2x2,
   getNetWorkedHours,
   normalizeHalfHour,
+  normalizePeriodType,
   roundToHalf,
 } from './payroll.js';
 
@@ -16,9 +17,16 @@ export const PRESET_DEFAULTS = {
   rotational_2x2x2: { startHour: 6, endHour: 18, lunchHours: 0, isRotational: true },
 };
 
-export function buildDaysForPreset(startDate, activePreset, { skipRestDays, skipSaturdays }) {
+export function buildDaysForPreset(
+  startDate,
+  activePreset,
+  { periodType = 'quincenal', skipRestDays, skipSaturdays } = {}
+) {
+  const safePeriodType = normalizePeriodType(periodType);
+
   if (activePreset === null) {
     return buildInitialDays(startDate, {
+      periodType: safePeriodType,
       skipSundaysAndHolidays: skipRestDays,
       skipSaturdays,
       startHour: 6,
@@ -29,6 +37,7 @@ export function buildDaysForPreset(startDate, activePreset, { skipRestDays, skip
 
   if (activePreset === 'rotational_2x2x2') {
     const base = buildInitialDays(startDate, {
+      periodType: safePeriodType,
       skipSundaysAndHolidays: false,
       skipSaturdays: false,
       startHour: 6,
@@ -40,6 +49,7 @@ export function buildDaysForPreset(startDate, activePreset, { skipRestDays, skip
 
   const presetConfig = PRESET_DEFAULTS[activePreset] || PRESET_DEFAULTS.morning;
   return buildInitialDays(startDate, {
+    periodType: safePeriodType,
     skipSundaysAndHolidays: skipRestDays,
     skipSaturdays,
     startHour: presetConfig.startHour,
@@ -94,6 +104,8 @@ export const EMPTY_NOVEDADES = {
 
 export function serializeStateToParams(state) {
   const params = new URLSearchParams();
+  const safePeriodType = normalizePeriodType(state.periodType);
+  if (safePeriodType !== 'quincenal') params.set('pt', safePeriodType);
   if (state.salaryMonth) params.set('s', String(state.salaryMonth));
   if (state.auxilioTransporte !== undefined && state.auxilioTransporte !== '') {
     params.set('a', String(state.auxilioTransporte));
@@ -121,6 +133,7 @@ export function serializeStateToParams(state) {
 
   if (Array.isArray(state.days) && state.startDate) {
     const baseDays = buildDaysForPreset(state.startDate, state.activePreset, {
+      periodType: safePeriodType,
       skipRestDays: state.skipRestDays,
       skipSaturdays: state.skipSaturdays,
     });
@@ -140,6 +153,7 @@ export function deserializeStateFromParams(searchStr) {
   const isValidDate = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam);
   if (!isValidDate) return null;
 
+  const periodType = normalizePeriodType(params.get('pt'));
   const presetRaw = params.get('p');
   const activePreset =
     presetRaw === 'none'
@@ -153,6 +167,7 @@ export function deserializeStateFromParams(searchStr) {
   const flexibleSchedule = skipSaturdays && params.get('fl') === '1';
 
   const baseDays = buildDaysForPreset(dateParam, activePreset, {
+    periodType,
     skipRestDays,
     skipSaturdays,
   });
@@ -168,6 +183,7 @@ export function deserializeStateFromParams(searchStr) {
   };
 
   return {
+    periodType,
     salaryMonth: params.get('s') ?? '',
     auxilioTransporte: params.get('a') ?? '0',
     startDate: dateParam,
@@ -201,6 +217,7 @@ export function loadStateFromStorage() {
     if (!parsed.startDate || !/^\d{4}-\d{2}-\d{2}$/.test(parsed.startDate)) return null;
     return {
       ...parsed,
+      periodType: normalizePeriodType(parsed.periodType),
       novedades: { ...EMPTY_NOVEDADES, ...(parsed.novedades || {}) },
     };
   } catch {

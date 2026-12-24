@@ -17,8 +17,11 @@ import {
   getFspRate,
   listWorkedSlots,
   classifySlots,
+  getDiasPeriodo,
   getDiasQuincena,
+  getAdjacentPeriodDate,
   getAdjacentQuincenaDate,
+  snapDateToPeriodStart,
   buildInitialDays,
   applyRotational2x2x2,
   calculatePayroll,
@@ -664,3 +667,206 @@ test('calculateBenefitsAndEmployerCost computes prestaciones, CST Art. 192 vacac
   assert.ok(highCost.aportesEmpleador.sena > 0);
   assert.ok(highCost.aportesEmpleador.icbf > 0);
 });
+
+test('semanal (7-day) payroll computes 7/30 proration, FSP/IBC normalization, and weekly stepping', () => {
+  assert.equal(snapDateToPeriodStart('2026-08-06', 'semanal'), '2026-08-03');
+  assert.equal(snapDateToPeriodStart('2026-08-02', 'semanal'), '2026-07-27');
+  assert.equal(getAdjacentPeriodDate('2026-08-03', 1, 'semanal'), '2026-08-10');
+  assert.equal(getAdjacentPeriodDate('2026-08-03', -1, 'semanal'), '2026-07-27');
+  assert.equal(getAdjacentPeriodDate('2026-12-28', 1, 'semanal'), '2027-01-04');
+
+  // Week of Mon Aug 3 – Sun Aug 9, 2026 (Fri Aug 7 is Batalla de Boyacá holiday, Sun Aug 9 is Sunday)
+  const days = buildInitialDays('2026-08-03', {
+    periodType: 'semanal',
+    skipSundaysAndHolidays: true,
+    startHour: 6,
+  });
+  assert.equal(days.length, 7);
+  assert.equal(days[0].date, '2026-08-03');
+  assert.equal(days[6].date, '2026-08-09');
+  assert.equal(days.filter((d) => d.worked).length, 5);
+
+  const res = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2026,
+    days,
+    periodType: 'semanal',
+  });
+  assert.equal(res.periodType, 'semanal');
+  assert.equal(res.diasPeriodo, 7);
+  assert.equal(res.diasQuincena, 7);
+  assert.equal(Math.round(res.pagoDias), Math.round((SMMLV_2026 / 30) * 7));
+  assert.equal(
+    Math.round(res.pagoDiasTransporte),
+    Math.round((AUXILIO_TRANSPORTE_2026 / 30) * 7)
+  );
+  const expectedNet = ((SMMLV_2026 / 30) * 7) * 0.92 + (AUXILIO_TRANSPORTE_2026 / 30) * 7;
+  assert.equal(Math.round(res.salarioTotal), Math.round(expectedNet));
+
+  // 5 SMMLV weekly run still triggers 1% FSP via monthlyEquivalentIbc = (ibc / 7) * 30
+  const highWeek = calculatePayroll({
+    salaryMonth: 5 * SMMLV_2026,
+    auxilioTransporteMonth: 0,
+    days,
+    periodType: 'semanal',
+  });
+  assert.equal(highWeek.fspRate, 0.01);
+  assert.equal(Math.round(highWeek.monthlyEquivalentIbc), Math.round(5 * SMMLV_2026));
+
+  // Exceeding 7 commercial days in novedades reports weekly validation error
+  const invalidNov = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: 0,
+    days,
+    periodType: 'semanal',
+    novedades: { vacaciones: 8 },
+  });
+  assert.ok(invalidNov.novedadesError?.includes('de la semana (7)'));
+});
+
+test('decadal (10-day) payroll enforces 3 commercial 10-day cuts per month across 28, 29, 30, and 31-day months', () => {
+  assert.equal(snapDateToPeriodStart('2026-08-05', 'decadal'), '2026-08-01');
+  assert.equal(snapDateToPeriodStart('2026-08-16', 'decadal'), '2026-08-11');
+  assert.equal(snapDateToPeriodStart('2026-08-29', 'decadal'), '2026-08-21');
+
+  assert.equal(getAdjacentPeriodDate('2026-12-01', 1, 'decadal'), '2026-12-11');
+  assert.equal(getAdjacentPeriodDate('2026-12-11', 1, 'decadal'), '2026-12-21');
+  assert.equal(getAdjacentPeriodDate('2026-12-21', 1, 'decadal'), '2027-01-01');
+  assert.equal(getAdjacentPeriodDate('2027-01-01', -1, 'decadal'), '2026-12-21');
+  assert.equal(getAdjacentPeriodDate('2026-12-21', -1, 'decadal'), '2026-12-11');
+  assert.equal(getAdjacentPeriodDate('2026-12-11', -1, 'decadal'), '2026-12-01');
+
+  // February 2026 (28 days): 3rd cut has 8 calendar days (Feb 21–28) but pays 10 commercial days
+  const feb1 = buildInitialDays('2026-02-01', { periodType: 'decadal', skipSundaysAndHolidays: true });
+  const feb2 = buildInitialDays('2026-02-11', { periodType: 'decadal', skipSundaysAndHolidays: true });
+  const feb3 = buildInitialDays('2026-02-21', { periodType: 'decadal', skipSundaysAndHolidays: true });
+  assert.equal(feb1.length, 10);
+  assert.equal(feb2.length, 10);
+  assert.equal(feb3.length, 8);
+
+  // Leap February 2024 (29 days) and August 2026 (31 days): 3rd cut has 9 and 11 calendar days, 10 commercial days
+  const leapFeb3 = buildInitialDays('2024-02-21', { periodType: 'decadal' });
+  const aug3 = buildInitialDays('2026-08-21', { periodType: 'decadal' });
+  assert.equal(leapFeb3.length, 9);
+  assert.equal(aug3.length, 11);
+  assert.equal(getDiasPeriodo(new Date(2024, 1, 21), 'decadal'), 10);
+  assert.equal(getDiasPeriodo(new Date(2026, 7, 21), 'decadal'), 10);
+  assert.equal(getDiasPeriodo(new Date(2026, 7, 25), 'decadal'), 6);
+
+  const salary = 3000000;
+  const r1 = calculatePayroll({ salaryMonth: salary, auxilioTransporteMonth: 0, days: feb1, periodType: 'decadal' });
+  const r2 = calculatePayroll({ salaryMonth: salary, auxilioTransporteMonth: 0, days: feb2, periodType: 'decadal' });
+  const r3 = calculatePayroll({ salaryMonth: salary, auxilioTransporteMonth: 0, days: feb3, periodType: 'decadal' });
+  assert.equal(r1.diasPeriodo, 10);
+  assert.equal(r2.diasPeriodo, 10);
+  assert.equal(r3.diasPeriodo, 10);
+  assert.equal(Math.round(r1.pagoDias + r2.pagoDias + r3.pagoDias), salary);
+});
+
+test('mensual (30-day) payroll handles 28/31-day months and mid-month July 2026 Ley 2101 statutory transition', () => {
+  assert.equal(snapDateToPeriodStart('2026-08-16', 'mensual'), '2026-08-01');
+  assert.equal(getAdjacentPeriodDate('2026-12-01', 1, 'mensual'), '2027-01-01');
+  assert.equal(getAdjacentPeriodDate('2027-01-01', -1, 'mensual'), '2026-12-01');
+
+  const febDays = buildInitialDays('2026-02-01', { periodType: 'mensual', skipSundaysAndHolidays: true });
+  const augDays = buildInitialDays('2026-08-01', { periodType: 'mensual', skipSundaysAndHolidays: true });
+  assert.equal(febDays.length, 28);
+  assert.equal(augDays.length, 31);
+
+  const febRes = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2026,
+    days: febDays,
+    periodType: 'mensual',
+  });
+  const augRes = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2026,
+    days: augDays,
+    periodType: 'mensual',
+  });
+  assert.equal(febRes.diasPeriodo, 30);
+  assert.equal(augRes.diasPeriodo, 30);
+  assert.equal(Math.round(febRes.pagoDias), SMMLV_2026);
+  assert.equal(Math.round(augRes.pagoDias), SMMLV_2026);
+  assert.equal(Math.round(augRes.pagoDiasTransporte), AUXILIO_TRANSPORTE_2026);
+
+  // July 2026 monthly schedule crosses Ley 2101 transition on July 15 (8 h/day & 220 divisor -> 7 h/day & 210 divisor)
+  const julyDays = buildInitialDays('2026-07-01', {
+    periodType: 'mensual',
+    skipSundaysAndHolidays: true,
+    skipSaturdays: false,
+    startHour: 6,
+  });
+  const july14 = julyDays.find((d) => d.date === '2026-07-14');
+  const july15 = julyDays.find((d) => d.date === '2026-07-15');
+  assert.equal(july14.numHours, 8);
+  assert.equal(july15.numHours, 7);
+
+  const julyRes = calculatePayroll({
+    salaryMonth: 2310000,
+    auxilioTransporteMonth: 0,
+    days: julyDays,
+    periodType: 'mensual',
+  });
+  assert.equal(julyRes.diasPeriodo, 30);
+  assert.equal(julyRes.pagoHoras, 0); // 0 phantom overtime across mid-month transition
+});
+
+test('URL serialization preserves non-quincenal periodType and monthly day overrides beyond day 15 while keeping legacy URLs quincenal', () => {
+  // Default quincenal omits pt parameter
+  const defaultDays = buildDaysForPreset('2026-08-01', 'morning', {
+    periodType: 'quincenal',
+    skipRestDays: true,
+    skipSaturdays: false,
+  });
+  const defaultQuery = serializeStateToParams({
+    periodType: 'quincenal',
+    salaryMonth: '2000000',
+    auxilioTransporte: '0',
+    startDate: '2026-08-01',
+    activePreset: 'morning',
+    skipRestDays: true,
+    skipSaturdays: false,
+    flexibleSchedule: false,
+    compensatorio: '0',
+    compensatorioMode: 'habitual',
+    days: defaultDays,
+  });
+  assert.equal(new URLSearchParams(defaultQuery).has('pt'), false);
+  const legacyRestored = deserializeStateFromParams(`?${defaultQuery}`);
+  assert.equal(legacyRestored.periodType, 'quincenal');
+  assert.equal(legacyRestored.days.length, 15);
+
+  // Mensual round-trips pt=mensual and custom override on day index 25 (2026-08-26)
+  const monthDays = buildDaysForPreset('2026-08-01', 'office', {
+    periodType: 'mensual',
+    skipRestDays: true,
+    skipSaturdays: true,
+  });
+  const customMonthDays = monthDays.map((d) =>
+    d.date === '2026-08-26' ? { ...d, startHour: 8, endHour: 19, lunchHours: 1, numHours: 10 } : d
+  );
+  const monthQuery = serializeStateToParams({
+    periodType: 'mensual',
+    salaryMonth: '4200000',
+    auxilioTransporte: '0',
+    startDate: '2026-08-01',
+    activePreset: 'office',
+    skipRestDays: true,
+    skipSaturdays: true,
+    flexibleSchedule: false,
+    compensatorio: '0',
+    compensatorioMode: 'habitual',
+    days: customMonthDays,
+  });
+  assert.equal(new URLSearchParams(monthQuery).get('pt'), 'mensual');
+
+  const monthRestored = deserializeStateFromParams(`?${monthQuery}`);
+  assert.equal(monthRestored.periodType, 'mensual');
+  assert.equal(monthRestored.days.length, 31);
+  const restoredAug26 = monthRestored.days.find((d) => d.date === '2026-08-26');
+  assert.equal(restoredAug26.endHour, 19);
+  assert.equal(restoredAug26.numHours, 10);
+});
+
