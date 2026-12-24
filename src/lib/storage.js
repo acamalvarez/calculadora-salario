@@ -1,67 +1,17 @@
+import { normalizeRestDayOfWeek } from './payroll/calendar.js';
+import { normalizePeriodType } from './payroll/periods.js';
 import {
-  buildInitialDays,
-  applyRotational2x2x2,
+  EMPTY_NOVEDADES,
+  PRESET_DEFAULTS,
+  buildDaysForPreset,
   getNetWorkedHours,
   normalizeHalfHour,
-  normalizePeriodType,
-  normalizeRestDayOfWeek,
   roundToHalf,
-} from './payroll.js';
+} from './payroll/shifts.js';
+
+export { EMPTY_NOVEDADES, PRESET_DEFAULTS, buildDaysForPreset };
 
 export const STORAGE_KEY = 'calculadora-salario:v2';
-
-export const PRESET_DEFAULTS = {
-  office: { startHour: 8, endHour: 17, lunchHours: 1 },
-  morning: { startHour: 6, endHour: null, lunchHours: 0 },
-  afternoon: { startHour: 14, endHour: null, lunchHours: 0 },
-  night: { startHour: 22, endHour: null, lunchHours: 0 },
-  rotational_2x2x2: { startHour: 6, endHour: 18, lunchHours: 0, isRotational: true },
-};
-
-export function buildDaysForPreset(
-  startDate,
-  activePreset,
-  { periodType = 'quincenal', skipRestDays, skipSaturdays, mandatoryRestDayOfWeek = 0 } = {}
-) {
-  const safePeriodType = normalizePeriodType(periodType);
-  const safeRestDay = normalizeRestDayOfWeek(mandatoryRestDayOfWeek);
-
-  if (activePreset === null) {
-    return buildInitialDays(startDate, {
-      periodType: safePeriodType,
-      skipSundaysAndHolidays: skipRestDays,
-      skipSaturdays,
-      mandatoryRestDayOfWeek: safeRestDay,
-      startHour: 6,
-      lunchHours: 0,
-      numHours: 0,
-    });
-  }
-
-  if (activePreset === 'rotational_2x2x2') {
-    const base = buildInitialDays(startDate, {
-      periodType: safePeriodType,
-      skipSundaysAndHolidays: false,
-      skipSaturdays: false,
-      mandatoryRestDayOfWeek: safeRestDay,
-      startHour: 6,
-      endHour: 18,
-      lunchHours: 0,
-    });
-    return applyRotational2x2x2(base);
-  }
-
-  const presetConfig = PRESET_DEFAULTS[activePreset] || PRESET_DEFAULTS.morning;
-  return buildInitialDays(startDate, {
-    periodType: safePeriodType,
-    skipSundaysAndHolidays: skipRestDays,
-    skipSaturdays,
-    mandatoryRestDayOfWeek: safeRestDay,
-    startHour: presetConfig.startHour,
-    endHour: presetConfig.endHour,
-    lunchHours: presetConfig.lunchHours,
-  });
-}
 
 function encodeDayOverrides(days, baseDays) {
   const parts = [];
@@ -99,13 +49,6 @@ function applyDayOverrides(baseDays, overridesStr) {
   }
   return next;
 }
-
-export const EMPTY_NOVEDADES = {
-  ausenciaNoRemunerada: 0,
-  incapacidadEps: 0,
-  incapacidadArl: 0,
-  vacaciones: 0,
-};
 
 export function serializeStateToParams(state) {
   const params = new URLSearchParams();
@@ -209,19 +152,26 @@ export function deserializeStateFromParams(searchStr) {
   };
 }
 
-export function saveStateToStorage(state) {
+function resolveStorage(storage) {
+  if (storage) return storage;
+  return typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
+}
+
+export function saveStateToStorage(state, storage = null) {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const target = resolveStorage(storage);
+    if (!target || typeof target.setItem !== 'function') return;
+    target.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // Ignore storage quota or private-mode errors
   }
 }
 
-export function loadStateFromStorage() {
+export function loadStateFromStorage(storage = null) {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return null;
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const target = resolveStorage(storage);
+    if (!target || typeof target.getItem !== 'function') return null;
+    const raw = target.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.days)) return null;

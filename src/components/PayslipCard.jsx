@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Copy, Check, Printer, Share2 } from 'lucide-react';
 import {
   HOUR_CATEGORY_LABELS,
@@ -11,35 +10,23 @@ import {
   buildPlainTextSummary,
   normalizePeriodType,
 } from '../lib/payroll.js';
+import { useClipboardFeedback } from '../hooks/useClipboardFeedback.js';
 
 export default function PayslipCard({ payroll, startDate, endDate, days = [], onGetShareUrl }) {
-  const [copied, setCopied] = useState(false);
-  const [shared, setShared] = useState(false);
+  const { copied, copy: copySummary } = useClipboardFeedback(2000);
+  const { copied: shared, copy: copyShareUrl } = useClipboardFeedback(2000);
 
   const periodMeta = PERIOD_META[normalizePeriodType(payroll.periodType)];
   const diasPeriodo = payroll.diasPeriodo ?? payroll.diasQuincena;
 
-  async function handleCopy() {
+  function handleCopy() {
     const summary = buildPlainTextSummary(payroll, startDate, endDate);
-    try {
-      await navigator.clipboard.writeText(summary);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
+    copySummary(summary);
   }
 
-  async function handleShare() {
+  function handleShare() {
     if (!onGetShareUrl) return;
-    const url = onGetShareUrl();
-    try {
-      await navigator.clipboard.writeText(url);
-      setShared(true);
-      setTimeout(() => setShared(false), 2000);
-    } catch {
-      setShared(false);
-    }
+    copyShareUrl(onGetShareUrl());
   }
 
   const workedDays = days.filter((d) => d.worked !== false && getNetWorkedHours(d) > 0);
@@ -281,7 +268,13 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
                     <tr key={day.date}>
                       <td className={`${printCellPy} text-slate-700`}>
                         {day.date}
-                        {day.holidayName ? ` · ${day.holidayName}` : day.isSunday ? ' · Dom' : ''}
+                        {day.holidayName
+                          ? ` · ${day.holidayName}`
+                          : (day.isMandatoryRestDay ?? day.isSunday)
+                            ? day.isSunday
+                              ? ' · Dom'
+                              : ' · Desc. oblig.'
+                            : ''}
                       </td>
                       <td className={`${printCellPy} text-slate-700`}>
                         {formatHalfHour(day.startHour)}–{formatHalfHour(day.endHour)}{nextDayTag}
