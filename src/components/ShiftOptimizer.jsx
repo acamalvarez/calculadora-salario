@@ -639,7 +639,7 @@ export default function ShiftOptimizer({
               id="optimizer-assumptions-heading"
               className="text-lg font-bold text-slate-900 tracking-tight"
             >
-              Simulador de turnos &ldquo;What-If&rdquo;
+              Simulador de turnos
             </h2>
             <p className="text-sm text-slate-500 mt-0.5">
               Compara dos patrones de turno durante un mes calendario completo y mide el impacto real en costo empresa y neto del trabajador.

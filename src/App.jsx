@@ -84,7 +84,7 @@ function resolveInitialState() {
 
 const APP_TABS = [
   { id: 'calculator', label: 'Calculadora', icon: Calculator },
-  { id: 'optimizer', label: 'Optimizador de turnos (What-If)', icon: SlidersHorizontal },
+  { id: 'optimizer', label: 'Optimizador de turnos', icon: SlidersHorizontal },
 ];
 
 export default function App() {

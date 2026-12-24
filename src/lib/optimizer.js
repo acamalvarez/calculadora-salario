@@ -855,7 +855,7 @@ export function buildComparisonSummary(simA, simB, comparison) {
         : 'Sin diferencia significativa de costo empresa entre ambos escenarios';
 
   const lines = [
-    `Comparativa de turnos (What-If) · ${monthLabel}${teamLabel}`,
+    `Comparativa de turnos · ${monthLabel}${teamLabel}`,
     `Reglas aplicadas: jornada ${simA.payroll.horasSemanales} h/sem (divisor ${simA.payroll.horasMensuales}) · nocturno ${simA.payroll.nightStartHour}:00 · dominical ${simA.payroll.recargoDominicalPercent}%`,
     '',
     `Escenario A (Actual): ${simA.label}`,
