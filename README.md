@@ -23,6 +23,7 @@ Aplicación web **100% privada** (corre completamente en tu navegador, sin servi
 - **Turnos rápidos y horario en bloques de 30 min:** Incluye presets de *Oficina (L–V, 08:00–17:00 con 1 h de almuerzo)*, *Mañana*, *Tarde*, *Noche* y *Rotativo 2×2×2 (12 h)*, opciones inmediatas para descansar domingos/festivos y sábados (con horas extras automáticas si se labora un sábado en jornada L–V), badges de recargos por día, copia de horario a todos los días laborados y pausa de almuerzo no remunerada (CST Art. 167).
 - **Novedades del periodo y persistencia:** Soporta ausencias no remuneradas, incapacidades EPS (66,67% con piso de 1 SMMLV) y ARL (100%) y vacaciones (ajustando automáticamente el auxilio de transporte), guardado automático en `localStorage` y enlaces compartibles.
 - **Desprendible en tiempo real, prestaciones y costo empresa:** Muestra salario básico proporcional al mes comercial de 30 días (`7`, `10`, `15` o `30` días), recargos, horas extras, ajuste por compensatorio, auxilio de transporte, salud (`4%` hasta 2026; `4%–6,5%` desde 2027), pensión (`4%`), Fondo de Solidaridad Pensional progresivo (`≥ 4 SMMLV`, `1%–2%`), tope IBC de `25 SMMLV`, panel desplegable de provisiones de prestaciones sociales y costo total empleador (ARL Riesgo I–V y exoneración Art. 114-1 E.T.), copia en texto plano, barra móvil fija e impresión/PDF con detalle de turnos.
+- **Optimizador de turnos (*What-If*):** Pestaña dedicada para comparar dos patrones de turno lado a lado durante un mes calendario completo (`6×8` vs `6×7`, `5×8`, `L–V flexible 42 h`, `14:00–21:00` vs `12:00–19:00`, descanso obligatorio pactado entre semana según **CST Art. 179 Par. 1**, rotativo `2×2×2` o tu horario actual), mostrando la diferencia exacta de costo empresa por empleado, equipo (`× N`) y proyección anual, el impacto en el neto del trabajador, alertas de umbrales legales (incluyendo el salto marginal 2027 en `3 SMMLV`), barras visuales de composición y aplicación en un clic a la calculadora.
 
 ## Desarrollo local
 
@@ -60,18 +61,21 @@ Para activarlo en tu repositorio:
 ├── src/
 │   ├── lib/
 │   │   ├── payroll.js                # Motor puro de nómina, festivos, prestaciones y costo empresa
+│   │   ├── optimizer.js              # Simulador mensual y comparador de turnos What-If
 │   │   └── storage.js                # Persistencia localStorage y enlaces compartibles
 │   ├── components/
 │   │   ├── SalaryConfig.jsx          # Salario en COP formateado, SMMLV, quincena y reglas vigentes
 │   │   ├── ShiftPresets.jsx          # Presets de turno rápido (incluye 2×2×2)
 │   │   ├── DayScheduleTable.jsx      # Horario diario memoizado, badges de recargos y novedades
 │   │   ├── PayslipCard.jsx           # Desprendible en vivo, copiar, compartir e imprimir
-│   │   └── BenefitsAndCostCard.jsx   # Provisión de prestaciones sociales y costo empleador
+│   │   ├── BenefitsAndCostCard.jsx   # Provisión de prestaciones sociales y costo empleador
+│   │   └── ShiftOptimizer.jsx        # Interfaz comparativa What-If de costos de turno
 │   ├── App.jsx
-│   ├── index.css                     # Tailwind CSS v4 + estilos de impresión y disclosure
+│   ├── index.css                     # Tailwind CSS v4 + estilos de pestañas, impresión y disclosure
 │   └── main.jsx
 ├── tests/
-│   └── salary.test.js                # Pruebas unitarias (node:test)
+│   ├── salary.test.js                # Pruebas unitarias de nómina (node:test)
+│   └── optimizer.test.js             # Pruebas unitarias del optimizador What-If (node:test)
 └── vite.config.js
 ```
 

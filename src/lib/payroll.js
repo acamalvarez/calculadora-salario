@@ -249,11 +249,23 @@ export function getHolidayName(date) {
   return getColombianHolidaysMap(date.getFullYear()).get(convertDate(date)) || null;
 }
 
-export function esDomingo(date) {
-  if (date.getDay() === 0) {
+export function normalizeRestDayOfWeek(dayOfWeek = 0) {
+  const num = Number(dayOfWeek);
+  return Number.isInteger(num) && num >= 0 && num <= 6 ? num : 0;
+}
+
+// Día de descanso obligatorio (CST Art. 179 Par. 1 / Ley 2466 de 2025 Art. 14):
+// Domingo por defecto (0), o cualquier día pactado por escrito (1–6) más festivos nacionales.
+export function esDiaDescansoObligatorio(date, mandatoryRestDayOfWeek = 0) {
+  const safeRestDay = normalizeRestDayOfWeek(mandatoryRestDayOfWeek);
+  if (date.getDay() === safeRestDay) {
     return true;
   }
   return getColombianHolidaysMap(date.getFullYear()).has(convertDate(date));
+}
+
+export function esDomingo(date) {
+  return esDiaDescansoObligatorio(date, 0);
 }
 
 // Jornada máxima semanal según reducción gradual (Ley 2101 de 2021)
@@ -508,12 +520,14 @@ export function buildInitialDays(
     periodType = 'quincenal',
     skipSundaysAndHolidays = true,
     skipSaturdays = false,
+    mandatoryRestDayOfWeek = 0,
     startHour = 6,
     endHour = null,
     lunchHours = 0,
     numHours = null,
   } = {}
 ) {
+  const safeRestDay = normalizeRestDayOfWeek(mandatoryRestDayOfWeek);
   const workWeekDays = skipSaturdays ? 5 : 6;
   const safeStart = normalizeHalfHour(startHour, 6);
   const safeLunch = Math.max(0, roundToHalf(lunchHours));
@@ -524,7 +538,8 @@ export function buildInitialDays(
     const dayOfWeek = dateObj.getDay();
     const isSunday = dayOfWeek === 0;
     const isSaturday = dayOfWeek === 6;
-    const isRestDay = isSunday || Boolean(holidayName);
+    const isMandatoryRestDay = dayOfWeek === safeRestDay;
+    const isRestDay = isMandatoryRestDay || Boolean(holidayName);
     const shouldRest =
       (skipSundaysAndHolidays && isRestDay) || (skipSaturdays && isSaturday);
 
@@ -542,6 +557,7 @@ export function buildInitialDays(
       dayOfWeek,
       isSunday,
       isSaturday,
+      isMandatoryRestDay,
       holidayName,
       isRestDay,
       worked,
@@ -590,12 +606,14 @@ export function classifySlots(
     flexibleSchedule = false,
     forceAllOvertime = false,
     remainingWeeklyOrdinarySlots = Infinity,
+    mandatoryRestDayOfWeek = 0,
   } = {}
 ) {
+  const safeRestDay = normalizeRestDayOfWeek(mandatoryRestDayOfWeek);
   let remainingWeekly = remainingWeeklyOrdinarySlots;
 
   return slotDates.map((slotDate, index) => {
-    const domingo = esDomingo(slotDate);
+    const domingo = esDiaDescansoObligatorio(slotDate, safeRestDay);
     const horaNoche = esHoraNocturna(slotDate);
     const ordinarySlots = forceAllOvertime
       ? 0
@@ -640,6 +658,7 @@ export function calculatePayroll({
   compensatorioMode = 'habitual',
   workWeekDays = 6,
   flexibleSchedule = false,
+  mandatoryRestDayOfWeek = 0,
   novedades = {},
 }) {
   const safePeriodType = normalizePeriodType(periodType);
@@ -650,6 +669,7 @@ export function calculatePayroll({
   const safeCompensatorioMode = compensatorioMode === 'ocasional' ? 'ocasional' : 'habitual';
   const safeWorkWeekDays = workWeekDays === 5 ? 5 : 6;
   const safeFlexible = safeWorkWeekDays === 5 && Boolean(flexibleSchedule);
+  const safeRestDay = normalizeRestDayOfWeek(mandatoryRestDayOfWeek);
 
   const sumTotalTipoHora = {
     ordinaria: 0,
@@ -704,9 +724,11 @@ export function calculatePayroll({
     const workedSlots = listWorkedSlots(parsedDate, startHour, elapsedHours, lunchHours);
     if (workedSlots.length === 0) continue;
 
-    // En jornada pactada L–V (5 días), trabajar un sábado no festivo excede la jornada semanal ordinaria
+    // En jornada pactada L–V (5 días), trabajar un sábado no festivo/descanso excede la jornada semanal ordinaria
     const isUnscheduledSaturday =
-      safeWorkWeekDays === 5 && parsedDate.getDay() === 6 && !esDomingo(parsedDate);
+      safeWorkWeekDays === 5 &&
+      parsedDate.getDay() === 6 &&
+      !esDiaDescansoObligatorio(parsedDate, safeRestDay);
 
     const weekKey = getIsoWeekKey(parsedDate);
     const weeklyMaxSlots = getHorasSemanales(parsedDate) * 2;
@@ -720,6 +742,7 @@ export function calculatePayroll({
       flexibleSchedule: safeFlexible,
       forceAllOvertime: isUnscheduledSaturday,
       remainingWeeklyOrdinarySlots,
+      mandatoryRestDayOfWeek: safeRestDay,
     });
 
     let dayOvertimeHours = 0;
@@ -892,6 +915,7 @@ export function calculatePayroll({
     ordinaryHoursPerDay,
     workWeekDays: safeWorkWeekDays,
     flexibleSchedule: safeFlexible,
+    mandatoryRestDayOfWeek: safeRestDay,
     salaryDay,
     salaryHour,
     pagoDias,
