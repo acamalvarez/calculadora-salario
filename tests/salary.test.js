@@ -15,6 +15,8 @@ import {
   esHoraNocturna,
   getCostHours,
   getFspRate,
+  is2027HealthReformActive,
+  getEmployeeHealthRate,
   listWorkedSlots,
   classifySlots,
   getDiasPeriodo,
@@ -869,4 +871,106 @@ test('URL serialization preserves non-quincenal periodType and monthly day overr
   assert.equal(restoredAug26.endHour, 19);
   assert.equal(restoredAug26.numHours, 10);
 });
+
+test('2027 Ley de Rescate Económico progressive employee health rates (Art. 25) apply from 2027-01-01', () => {
+  const date2026 = new Date(2026, 11, 31);
+  const date2027 = new Date(2027, 0, 1);
+
+  assert.equal(is2027HealthReformActive(date2026), false);
+  assert.equal(is2027HealthReformActive(date2027), true);
+
+  // Pre-2027 stays flat 4% at any salary level
+  assert.equal(getEmployeeHealthRate(25 * SMMLV_2026, SMMLV_2026, date2026), 0.04);
+
+  // 2027 brackets (inclusive upper bounds)
+  assert.equal(getEmployeeHealthRate(1 * SMMLV_2027, SMMLV_2027, date2027), 0.04);
+  assert.equal(getEmployeeHealthRate(3 * SMMLV_2027, SMMLV_2027, date2027), 0.04);
+  assert.equal(getEmployeeHealthRate(3.01 * SMMLV_2027, SMMLV_2027, date2027), 0.045);
+  assert.equal(getEmployeeHealthRate(4 * SMMLV_2027, SMMLV_2027, date2027), 0.045);
+  assert.equal(getEmployeeHealthRate(4.01 * SMMLV_2027, SMMLV_2027, date2027), 0.055);
+  assert.equal(getEmployeeHealthRate(10 * SMMLV_2027, SMMLV_2027, date2027), 0.055);
+  assert.equal(getEmployeeHealthRate(10.01 * SMMLV_2027, SMMLV_2027, date2027), 0.06);
+  assert.equal(getEmployeeHealthRate(20 * SMMLV_2027, SMMLV_2027, date2027), 0.06);
+  assert.equal(getEmployeeHealthRate(20.01 * SMMLV_2027, SMMLV_2027, date2027), 0.065);
+  assert.equal(getEmployeeHealthRate(25 * SMMLV_2027, SMMLV_2027, date2027), 0.065);
+
+  // Monthly 3.5 SMMLV ($6,747,111) in 2027 -> 4.5% on full IBC = $303,620
+  const jan2027 = buildInitialDays('2027-01-01', { periodType: 'mensual', skipSundaysAndHolidays: true });
+  const salary35 = 3.5 * SMMLV_2027;
+  const res35 = calculatePayroll({
+    salaryMonth: salary35,
+    auxilioTransporteMonth: 0,
+    days: jan2027,
+    periodType: 'mensual',
+  });
+  assert.equal(res35.is2027HealthReform, true);
+  assert.equal(res35.saludRate, 0.045);
+  assert.equal(Math.round(res35.salud), 303620);
+
+  const summary = buildPlainTextSummary(res35, '2027-01-01', '2027-01-31');
+  assert.ok(summary.includes('Salud (4.5%)'));
+
+  // Weekly 3 SMMLV exact boundary stays at 4% despite 7/30 proration
+  const week2027 = buildInitialDays('2027-01-04', { periodType: 'semanal', skipSundaysAndHolidays: true });
+  const res3Exact = calculatePayroll({
+    salaryMonth: 3 * SMMLV_2027,
+    auxilioTransporteMonth: 0,
+    days: week2027,
+    periodType: 'semanal',
+  });
+  assert.equal(res3Exact.saludRate, 0.04);
+});
+
+test('2027 Art. 114-1 E.T. employer exoneration (Art. 23) caps at 3 SMMLV with 15%/3%/5% marginal rates on excess', () => {
+  const jan2027 = buildInitialDays('2027-01-01', { periodType: 'mensual', skipSundaysAndHolidays: true });
+
+  // <= 3 SMMLV exonerated -> $0 employer salud, SENA, ICBF
+  const pay3 = calculatePayroll({
+    salaryMonth: 3 * SMMLV_2027,
+    auxilioTransporteMonth: 0,
+    days: jan2027,
+    periodType: 'mensual',
+  });
+  const cost3 = calculateBenefitsAndEmployerCost(pay3, { arlRiskClass: 1, exonerated: true });
+  assert.equal(cost3.exonerationMode, 'full');
+  assert.equal(cost3.appliesExoneration, true);
+  assert.equal(cost3.aportesEmpleador.salud, 0);
+  assert.equal(cost3.aportesEmpleador.sena, 0);
+  assert.equal(cost3.aportesEmpleador.icbf, 0);
+
+  // 3.5 SMMLV ($6,747,111) exonerated -> excess over 3 SMMLV ($5,783,238) is $963,873
+  // Salud = 15% ($144,581), SENA = 3% ($28,916), ICBF = 5% ($48,194)
+  const pay35 = calculatePayroll({
+    salaryMonth: 3.5 * SMMLV_2027,
+    auxilioTransporteMonth: 0,
+    days: jan2027,
+    periodType: 'mensual',
+  });
+  const cost35 = calculateBenefitsAndEmployerCost(pay35, { arlRiskClass: 1, exonerated: true });
+  assert.equal(cost35.exonerationMode, 'marginal_2027');
+  assert.equal(cost35.appliesExoneration, false);
+  assert.equal(Math.round(cost35.employerExcessIbc), 963873);
+  assert.equal(Math.round(cost35.aportesEmpleador.salud), 144581);
+  assert.equal(Math.round(cost35.aportesEmpleador.sena), 28916);
+  assert.equal(Math.round(cost35.aportesEmpleador.icbf), 48194);
+
+  // 12 SMMLV ($23,132,952) exonerated -> excess $17,349,714 * 15% = $2,602,457
+  const pay12 = calculatePayroll({
+    salaryMonth: 12 * SMMLV_2027,
+    auxilioTransporteMonth: 0,
+    days: jan2027,
+    periodType: 'mensual',
+  });
+  const cost12 = calculateBenefitsAndEmployerCost(pay12, { arlRiskClass: 1, exonerated: true });
+  assert.equal(cost12.exonerationMode, 'marginal_2027');
+  assert.equal(Math.round(cost12.aportesEmpleador.salud), 2602457);
+
+  // Non-exonerated employer pays flat 8.5% / 2% / 3% on full IBC
+  const costNonExon = calculateBenefitsAndEmployerCost(pay35, { arlRiskClass: 1, exonerated: false });
+  assert.equal(costNonExon.exonerationMode, 'none');
+  assert.equal(Math.round(costNonExon.aportesEmpleador.salud), Math.round(pay35.ibc * 0.085));
+  assert.equal(Math.round(costNonExon.aportesEmpleador.sena), Math.round(pay35.ibc * 0.02));
+  assert.equal(Math.round(costNonExon.aportesEmpleador.icbf), Math.round(pay35.ibc * 0.03));
+});
+
 
