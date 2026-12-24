@@ -4,6 +4,7 @@ import {
   getNetWorkedHours,
   normalizeHalfHour,
   normalizePeriodType,
+  normalizeRestDayOfWeek,
   roundToHalf,
 } from './payroll.js';
 
@@ -20,15 +21,17 @@ export const PRESET_DEFAULTS = {
 export function buildDaysForPreset(
   startDate,
   activePreset,
-  { periodType = 'quincenal', skipRestDays, skipSaturdays } = {}
+  { periodType = 'quincenal', skipRestDays, skipSaturdays, mandatoryRestDayOfWeek = 0 } = {}
 ) {
   const safePeriodType = normalizePeriodType(periodType);
+  const safeRestDay = normalizeRestDayOfWeek(mandatoryRestDayOfWeek);
 
   if (activePreset === null) {
     return buildInitialDays(startDate, {
       periodType: safePeriodType,
       skipSundaysAndHolidays: skipRestDays,
       skipSaturdays,
+      mandatoryRestDayOfWeek: safeRestDay,
       startHour: 6,
       lunchHours: 0,
       numHours: 0,
@@ -40,6 +43,7 @@ export function buildDaysForPreset(
       periodType: safePeriodType,
       skipSundaysAndHolidays: false,
       skipSaturdays: false,
+      mandatoryRestDayOfWeek: safeRestDay,
       startHour: 6,
       endHour: 18,
       lunchHours: 0,
@@ -52,6 +56,7 @@ export function buildDaysForPreset(
     periodType: safePeriodType,
     skipSundaysAndHolidays: skipRestDays,
     skipSaturdays,
+    mandatoryRestDayOfWeek: safeRestDay,
     startHour: presetConfig.startHour,
     endHour: presetConfig.endHour,
     lunchHours: presetConfig.lunchHours,
@@ -115,6 +120,8 @@ export function serializeStateToParams(state) {
   params.set('sr', state.skipRestDays ? '1' : '0');
   params.set('ss', state.skipSaturdays ? '1' : '0');
   if (state.flexibleSchedule) params.set('fl', '1');
+  const safeRestDay = normalizeRestDayOfWeek(state.mandatoryRestDayOfWeek ?? 0);
+  if (safeRestDay !== 0) params.set('rd', String(safeRestDay));
   if (Number(state.compensatorio) > 0) {
     params.set('c', String(state.compensatorio));
     params.set('cm', state.compensatorioMode === 'ocasional' ? 'ocasional' : 'habitual');
@@ -136,6 +143,7 @@ export function serializeStateToParams(state) {
       periodType: safePeriodType,
       skipRestDays: state.skipRestDays,
       skipSaturdays: state.skipSaturdays,
+      mandatoryRestDayOfWeek: safeRestDay,
     });
     const overrides = encodeDayOverrides(state.days, baseDays);
     if (overrides) params.set('o', overrides);
@@ -165,11 +173,13 @@ export function deserializeStateFromParams(searchStr) {
   const skipRestDays = params.get('sr') !== '0';
   const skipSaturdays = params.get('ss') === '1';
   const flexibleSchedule = skipSaturdays && params.get('fl') === '1';
+  const mandatoryRestDayOfWeek = normalizeRestDayOfWeek(params.get('rd') ?? 0);
 
   const baseDays = buildDaysForPreset(dateParam, activePreset, {
     periodType,
     skipRestDays,
     skipSaturdays,
+    mandatoryRestDayOfWeek,
   });
   const days = applyDayOverrides(baseDays, params.get('o'));
 
@@ -191,6 +201,7 @@ export function deserializeStateFromParams(searchStr) {
     skipRestDays,
     skipSaturdays,
     flexibleSchedule,
+    mandatoryRestDayOfWeek,
     compensatorio: params.get('c') ?? '0',
     compensatorioMode: params.get('cm') === 'ocasional' ? 'ocasional' : 'habitual',
     novedades,
@@ -218,6 +229,7 @@ export function loadStateFromStorage() {
     return {
       ...parsed,
       periodType: normalizePeriodType(parsed.periodType),
+      mandatoryRestDayOfWeek: normalizeRestDayOfWeek(parsed.mandatoryRestDayOfWeek ?? 0),
       novedades: { ...EMPTY_NOVEDADES, ...(parsed.novedades || {}) },
     };
   } catch {

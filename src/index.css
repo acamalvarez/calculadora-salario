@@ -53,6 +53,19 @@
   }
 }
 
+.app-tab {
+  position: relative;
+}
+
+.app-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0.25rem;
+  inset-block-end: 0;
+  border-block-end: 2px solid currentColor;
+  border-radius: 9999px;
+}
+
 @media print {
   body {
     background: #ffffff !important;
