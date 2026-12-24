@@ -2,13 +2,17 @@ import { useMemo, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import {
   ARL_RISK_RATES,
+  PERIOD_META,
   calculateBenefitsAndEmployerCost,
   formatCOP,
+  normalizePeriodType,
 } from '../lib/payroll.js';
 
 export default function BenefitsAndCostCard({ payroll }) {
   const [arlRiskClass, setArlRiskClass] = useState(1);
   const [exonerated, setExonerated] = useState(true);
+
+  const periodMeta = PERIOD_META[normalizePeriodType(payroll.periodType)];
 
   const summary = useMemo(
     () => calculateBenefitsAndEmployerCost(payroll, { arlRiskClass, exonerated }),
@@ -66,7 +70,7 @@ export default function BenefitsAndCostCard({ payroll }) {
 
         <div>
           <p className="font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-            Provisión prestaciones sociales (quincena)
+            Provisión prestaciones sociales ({periodMeta.provisionScope})
           </p>
           <dl className="divide-y divide-slate-100 tabular-nums">
             <div className="flex justify-between py-1.5">
@@ -139,7 +143,7 @@ export default function BenefitsAndCostCard({ payroll }) {
         </div>
 
         <div className="flex items-center justify-between rounded-xl bg-slate-900 text-white px-3.5 py-2.5">
-          <span className="font-semibold">Costo total empresa (quincena)</span>
+          <span className="font-semibold">Costo total empresa ({periodMeta.provisionScope})</span>
           <span className="text-sm font-extrabold tabular-nums">
             {formatCOP(summary.costoTotalEmpresa)}
           </span>

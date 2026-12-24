@@ -1,7 +1,7 @@
 {
   "name": "calculadora-salario",
   "version": "2.0.0",
-  "description": "Calculadora de salario quincenal en Colombia de acuerdo con el Código Sustantivo del Trabajo (Ley 2101 de 2021 y Ley 2466 de 2025).",
+  "description": "Calculadora de salario semanal, decadal (10 días), quincenal y mensual en Colombia de acuerdo con el Código Sustantivo del Trabajo (Ley 2101 de 2021 y Ley 2466 de 2025).",
   "private": true,
   "type": "module",
   "license": "MIT",

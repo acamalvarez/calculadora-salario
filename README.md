@@ -1,26 +1,27 @@
-# Calculadora de Salario Quincenal (Colombia)
+# Calculadora de Salario (Colombia)
 
 [![Demo en vivo](https://img.shields.io/badge/Demo_en_vivo-GitHub_Pages-0369a1?style=flat-square)](https://acamalvarez.github.io/calculadora-salario/)
 [![CI & Deploy](https://github.com/acamalvarez/calculadora-salario/actions/workflows/deploy.yml/badge.svg)](https://github.com/acamalvarez/calculadora-salario/actions/workflows/deploy.yml)
 [![Licencia MIT](https://img.shields.io/badge/Licencia-MIT-slate?style=flat-square)](LICENSE)
 
-Aplicación web **100% privada** (corre completamente en tu navegador, sin servidores ni registro) construida con **React, Vite y Tailwind CSS** que calcula en tiempo real el salario quincenal estimado de un trabajador en Colombia (`2015–2027`) de acuerdo con el **Código Sustantivo del Trabajo (CST)**, la **Ley 2101 de 2021**, la **Ley 2466 de 2025** y la **Ley 2578 de 2026**.
+Aplicación web **100% privada** (corre completamente en tu navegador, sin servidores ni registro) construida con **React, Vite y Tailwind CSS** que calcula en tiempo real el salario **semanal (7 días), decadal (10 días), quincenal (15 días) o mensual (30 días)** estimado de un trabajador en Colombia (`2015–2027`) de acuerdo con el **Código Sustantivo del Trabajo (CST)**, la **Ley 2101 de 2021**, la **Ley 2466 de 2025** y la **Ley 2578 de 2026**.
 
 **👉 Probar en vivo:** https://acamalvarez.github.io/calculadora-salario/
 
-![Vista previa de la Calculadora de Salario Quincenal](public/og-image.png)
+![Vista previa de la Calculadora de Salario](public/og-image.png)
 
 ## Características
 
+- **Frecuencias de pago adaptativas sin saturar la interfaz (CST Art. 134):** Soporta liquidación **semanal** (7 días comerciales, incluye descanso dominical remunerado Art. 172), **decadal / 10 días** (3 cortes comerciales `1–10`, `11–20` y `21–fin`), **quincenal** (`1–15` y `16–fin`) y **mensual** (`30` días comerciales, agrupando los 28–31 días calendario en semanas desplegables).
 - **Festivos de Colombia dinámicos con nombre:** Calcula automáticamente los festivos oficiales de cualquier año según la Ley 51 de 1983 (*Ley Emiliani*), el Domingo de Pascua y la **Ley 2578 de 2026** (19 festivos desde 2026, incluyendo el Día de la Virgen de Chiquinquirá), resaltando cada festivo y domingo en el calendario.
 - **Reglas laborales vigentes por fecha:**
-  - **SMMLV y auxilio de transporte por año (`2015–2027`):** Ajusta automáticamente los valores legales y el tope de 2 SMMLV según el año de la quincena seleccionada.
+  - **SMMLV y auxilio de transporte por año (`2015–2027`):** Ajusta automáticamente los valores legales y el tope de 2 SMMLV según el año del periodo seleccionado.
   - **Reducción gradual de jornada (Ley 2101 de 2021):** Ajusta automáticamente el divisor mensual (`240` → `235` → `230` → `220` → `210` horas/mes desde el 15 de julio de 2026), el límite semanal (`48` → `42` h/sem), la jornada ordinaria diaria (`7` h/día L–S, `8` h/día L–V o jornada flexible L–V hasta `9` h/día) y alerta si se superan los topes legales de horas extras (`2` h/día o `12` h/sem, Ley 50 de 1990 Art. 22).
   - **Jornada nocturna histórica y vigente (Ley 789/2002, Ley 1846/2017 y Ley 2466/2025):** Aplica recargo nocturno desde las **10:00 p. m.** (hasta el 17 de julio de 2017), desde las **9:00 p. m.** (18 de julio de 2017 a 24 de diciembre de 2025) y desde las **7:00 p. m.** a partir del 25 de diciembre de 2025.
   - **Recargo dominical y festivo gradual (Ley 2466 de 2025, Art. 14):** Aplica el incremento progresivo (`75%` → `80%` desde julio 2025 → `90%` desde julio 2026 → `100%` desde julio 2027) y soporta ajuste por compensatorio habitual (CST Art. 181) u ocasional (CST Art. 180).
 - **Turnos rápidos y horario en bloques de 30 min:** Incluye presets de *Oficina (L–V, 08:00–17:00 con 1 h de almuerzo)*, *Mañana*, *Tarde*, *Noche* y *Rotativo 2×2×2 (12 h)*, opciones inmediatas para descansar domingos/festivos y sábados (con horas extras automáticas si se labora un sábado en jornada L–V), badges de recargos por día, copia de horario a todos los días laborados y pausa de almuerzo no remunerada (CST Art. 167).
 - **Novedades del periodo y persistencia:** Soporta ausencias no remuneradas, incapacidades EPS (66,67% con piso de 1 SMMLV) y ARL (100%) y vacaciones (ajustando automáticamente el auxilio de transporte), guardado automático en `localStorage` y enlaces compartibles.
-- **Desprendible en tiempo real, prestaciones y costo empresa:** Muestra salario básico (mes comercial de 30 días / 15 días por quincena), recargos, horas extras, ajuste por compensatorio, auxilio de transporte, salud (4%), pensión (4%), Fondo de Solidaridad Pensional progresivo (`≥ 4 SMMLV`, `1%–2%`), tope IBC de `25 SMMLV`, panel desplegable de provisiones de prestaciones sociales y costo total empleador (ARL Riesgo I–V y exoneración Art. 114-1 E.T.), copia en texto plano, barra móvil fija e impresión/PDF con detalle de turnos.
+- **Desprendible en tiempo real, prestaciones y costo empresa:** Muestra salario básico proporcional al mes comercial de 30 días (`7`, `10`, `15` o `30` días), recargos, horas extras, ajuste por compensatorio, auxilio de transporte, salud (4%), pensión (4%), Fondo de Solidaridad Pensional progresivo (`≥ 4 SMMLV`, `1%–2%`), tope IBC de `25 SMMLV`, panel desplegable de provisiones de prestaciones sociales y costo total empleador (ARL Riesgo I–V y exoneración Art. 114-1 E.T.), copia en texto plano, barra móvil fija e impresión/PDF con detalle de turnos.
 
 ## Desarrollo local
 
