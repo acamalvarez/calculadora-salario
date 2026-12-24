@@ -682,7 +682,7 @@ export default function ShiftOptimizer({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 pt-2 border-t border-slate-100">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end pt-2 border-t border-slate-100">
           <div>
             <div className="flex items-center justify-between gap-2 mb-1">
               <label htmlFor="opt-salary" className="text-xs font-semibold text-slate-700">
