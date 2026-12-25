@@ -1,12 +1,12 @@
 # Calculadora de Salario (Colombia)
 
-[![Demo en vivo](https://img.shields.io/badge/Demo_en_vivo-GitHub_Pages-0369a1?style=flat-square)](https://acamalvarez.github.io/calculadora-salario/)
+[![Demo en vivo](https://img.shields.io/badge/Demo_en_vivo-GitHub_Pages-0369a1?style=flat-square)](https://salario.acalmo.me/)
 [![CI & Deploy](https://github.com/acamalvarez/calculadora-salario/actions/workflows/deploy.yml/badge.svg)](https://github.com/acamalvarez/calculadora-salario/actions/workflows/deploy.yml)
 [![Licencia MIT](https://img.shields.io/badge/Licencia-MIT-slate?style=flat-square)](LICENSE)
 
 Aplicación web **100% privada** (corre completamente en tu navegador, sin servidores ni registro) construida con **React, Vite y Tailwind CSS** que calcula en tiempo real el salario **semanal (7 días), decadal (10 días), quincenal (15 días) o mensual (30 días)** estimado de un trabajador en Colombia (`2015–2027`) de acuerdo con el **Código Sustantivo del Trabajo (CST)**, la **Ley 2101 de 2021**, la **Ley 2466 de 2025** y la **Ley 2578 de 2026**.
 
-**👉 Probar en vivo:** https://acamalvarez.github.io/calculadora-salario/
+**👉 Probar en vivo:** https://salario.acalmo.me/
 
 ![Vista previa de la Calculadora de Salario](public/og-image.png)
 
@@ -48,7 +48,7 @@ El repositorio incluye un flujo de **GitHub Actions** ([`.github/workflows/deplo
 Para activarlo en tu repositorio:
 1. Ve a **Settings → Pages**.
 2. En **Build and deployment → Source**, selecciona **GitHub Actions**.
-3. Al fusionar cambios en `main`, la app quedará publicada en `https://acamalvarez.github.io/calculadora-salario/`.
+3. Al fusionar cambios en `main`, la app quedará publicada en `https://salario.acalmo.me/`.
 
 ## Estructura del proyecto
 
