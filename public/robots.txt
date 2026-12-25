@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://acamalvarez.github.io/calculadora-salario/sitemap.xml
