@@ -1,0 +1,22 @@
+{
+  "name": "Calculadora de Salario Colombia",
+  "short_name": "Salario CO",
+  "description": "Calcula gratis y en privado tu salario semanal, decadal, quincenal o mensual en Colombia (2015–2027), horas extras, recargos, prestaciones y optimizador de turnos.",
+  "lang": "es-CO",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0369a1",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}
