@@ -11,6 +11,7 @@ import CompensatorioSection from './components/CompensatorioSection.jsx';
 import PayslipCard from './components/PayslipCard.jsx';
 import BenefitsAndCostCard from './components/BenefitsAndCostCard.jsx';
 import ShiftOptimizer from './components/optimizer/ShiftOptimizer.jsx';
+import PayrollFaqSection from './components/PayrollFaqSection.jsx';
 
 const APP_TABS = [
   { id: 'calculator', label: 'Calculadora', icon: Calculator },
@@ -247,6 +248,8 @@ export default function App() {
             onApplyScenarioB={handleApplyOptimizerScenario}
           />
         </div>
+
+        <PayrollFaqSection />
       </main>
 
       {activeTab === 'calculator' && (

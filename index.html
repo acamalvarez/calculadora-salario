@@ -1,18 +1,19 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es-CO">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <title>Calculadora de Salario Colombia 2026–2027 (Semanal, 10 días, Quincenal y Mensual) | CST, Ley 2101 y Ley 2466</title>
+    <link rel="canonical" href="https://acamalvarez.github.io/calculadora-salario/" />
+    <title>Calculadora de Salario Colombia 2026–2027 | Horas Extras y Nómina</title>
     <meta
       name="description"
-      content="Calcula gratis y en privado tu salario semanal, cada 10 días, quincenal o mensual en Colombia (2015–2027): SMMLV 2027, jornada de 42 horas (divisor 210), recargo nocturno desde las 7 p. m., dominical 90%–100%, 19 festivos, salud, pensión, FSP y prestaciones."
+      content="Calcula gratis tu salario semanal, decadal, quincenal o mensual en Colombia (2015–2027): horas extras, recargo nocturno 7 p. m., dominical 90%–100% y prestaciones."
     />
-    <meta property="og:title" content="Calculadora de Salario Colombia 2026–2027 · Semanal, 10 días, Quincenal y Mensual" />
+    <meta property="og:title" content="Calculadora de Salario Colombia 2026–2027 | Horas Extras y Nómina" />
     <meta
       property="og:description"
-      content="Calcula tu pago semanal, decadal (10 días), quincenal o mensual, horas extras, recargos nocturnos, dominicales, 19 festivos, FSP y prestaciones en Colombia. 100% privada en tu navegador."
+      content="Calcula tu pago semanal, decadal, quincenal o mensual, horas extras, recargos nocturnos y dominicales, 19 festivos, salud 2027 y prestaciones en Colombia. 100% privada."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://acamalvarez.github.io/calculadora-salario/" />
@@ -21,8 +22,9 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Vista previa de la Calculadora de Salario para Colombia 2026–2027" />
     <meta property="og:locale" content="es_CO" />
+    <meta property="og:site_name" content="Calculadora de Salario Colombia" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Calculadora de Salario Colombia 2026–2027" />
+    <meta name="twitter:title" content="Calculadora de Salario Colombia 2026–2027 | Horas Extras y Nómina" />
     <meta
       name="twitter:description"
       content="Calcula tu nómina semanal, 10 días, quincenal o mensual, recargos, extras, 19 festivos y prestaciones en Colombia según CST, Ley 2101 y Ley 2466."
@@ -34,6 +36,89 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
       rel="stylesheet"
     />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebApplication",
+            "name": "Calculadora de Salario Colombia",
+            "url": "https://acamalvarez.github.io/calculadora-salario/",
+            "applicationCategory": "FinanceApplication",
+            "operatingSystem": "Web",
+            "inLanguage": "es-CO",
+            "isAccessibleForFree": true,
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "COP"
+            },
+            "description": "Calculadora gratuita y privada de salario semanal, decadal, quincenal y mensual en Colombia (2015–2027) con horas extras, recargo nocturno desde las 7 p. m., dominical 90%–100%, 19 festivos, salud progresiva 2027, prestaciones sociales y optimizador de turnos What-If."
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "¿Cómo se calcula el valor de la hora ordinaria con la jornada de 42 horas (Ley 2101 de 2021)?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "El valor de la hora ordinaria se obtiene dividiendo el salario básico mensual entre el divisor legal vigente según la fecha del periodo. Desde el 15 de julio de 2026 la jornada máxima en Colombia bajó a 42 horas semanales y el divisor pasó a 210 horas/mes (antes fue 220 en 2025–2026, 230 en 2024–2025, 235 en 2023–2024 y 240 hasta julio de 2023)."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "¿Desde qué hora aplica el recargo nocturno en Colombia con la Ley 2466 de 2025?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "A partir del 25 de diciembre de 2025, la jornada nocturna inicia a las 7:00 p. m. (19:00) y termina a las 6:00 a. m. (06:00), con un recargo del 35% sobre la hora ordinaria. Para fechas anteriores, la calculadora aplica automáticamente las reglas históricas: desde las 9:00 p. m. (Ley 1846 de 2017) o desde las 10:00 p. m. (Ley 789 de 2002)."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "¿Cuánto es el recargo dominical y festivo en 2026 y 2027?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Según la Ley 2466 de 2025 (Art. 14), el recargo por trabajo en domingo o festivo sube de forma gradual: 80% desde julio de 2025, 90% desde julio de 2026 y 100% a partir del 1 de julio de 2027. La calculadora incluye los 19 festivos oficiales de Colombia desde 2026 (Ley 2578 de 2026) y permite pactar otro día de descanso obligatorio entre semana (CST Art. 179 Par. 1)."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "¿Qué porcentajes aplican a las horas extras diurnas, nocturnas y dominicales?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "La hora extra diurna se paga al 125% (+25%), la extra nocturna al 175% (+75%) y el recargo nocturno ordinario suma un 35%. En domingos y festivos, la hora diurna suma el recargo dominical vigente (90% en 2026-II o 100% desde julio de 2027), más 25% si es extra diurna o 75% si es extra nocturna. El tope legal de extras es de 2 horas diarias y 12 semanales (CST Art. 161)."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "¿Cómo funcionan los aportes a salud y la exoneración del Art. 114-1 E.T. en 2027?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Hasta 2026 el empleado aporta 4% de salud y 4% de pensión (más 1% a 2% de Fondo de Solidaridad Pensional desde 4 SMMLV). Desde enero de 2027, la tarifa de salud del empleado es progresiva sobre todo el IBC (4% hasta 3 SMMLV, 4,5% >3–4, 5,5% >4–10, 6% >10–20 y 6,5% >20–25 SMMLV) y la exoneración patronal del Art. 114-1 E.T. aplica hasta 3 SMMLV con aportes marginales del 15% salud, 3% SENA y 5% ICBF sobre el exceso."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "¿Quién tiene derecho al auxilio de transporte y cómo se liquida por periodo?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Aplica para trabajadores que devengan hasta 2 SMMLV ($249.095 mensuales en 2026 y $294.254 en 2027). En nómina colombiana el mes comercial es de 30 días, por lo que tanto el salario básico como el auxilio se prorratean en 7 (semanal), 10 (decadal), 15 (quincenal) o 30 días (mensual), descontando días de ausencias, incapacidades o vacaciones."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "¿Esta calculadora guarda o envía mi información salarial a un servidor?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. La aplicación es 100% privada y funciona completamente en tu navegador sin servidores ni registro. Tus ajustes se guardan únicamente en el almacenamiento local de tu dispositivo y solo se comparten si generas manualmente un enlace."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased">
     <div id="root"></div>
