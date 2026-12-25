@@ -4,12 +4,11 @@ import {
   PERIOD_TYPES,
   convertInputDate,
   formatCOP,
-  formatCOPInput,
   formatHours,
   getInitialPeriodDate,
   normalizePeriodType,
-  parseCOPInput,
 } from '../lib/payroll.js';
+import CurrencyInput from './ui/CurrencyInput.jsx';
 
 function QuickChip({ id, active, onClick, children }) {
   return (
@@ -86,74 +85,34 @@ export default function SalaryConfig({
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-        <div>
-          <div className="flex items-baseline justify-between gap-2 mb-1.5">
-            <label
-              htmlFor="salaryMonth"
-              className="block text-sm font-medium text-slate-700"
-            >
-              Salario básico mensual (COP)
-            </label>
-            {smmlvRatio > 0 && (
+        <CurrencyInput
+          id="salaryMonth"
+          name="salaryMonth"
+          label="Salario básico mensual (COP)"
+          labelEnd={
+            smmlvRatio > 0 ? (
               <span className="text-[11px] font-medium text-slate-500 tabular-nums whitespace-nowrap">
                 ≈ {smmlvRatio.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} SMMLV
               </span>
-            )}
-          </div>
-          <div className="relative">
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-sm text-slate-400"
-            >
-              $
-            </span>
-            <input
-              id="salaryMonth"
-              name="salaryMonth"
-              type="text"
-              inputMode="numeric"
-              enterKeyHint="next"
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-              value={formatCOPInput(salaryMonth)}
-              onChange={(e) => onSalaryChange(parseCOPInput(e.target.value))}
-              placeholder={formatCOPInput(payroll.smmlv)}
-              className="w-full rounded-xl border border-slate-300 bg-white pl-7 pr-3.5 py-2.5 text-slate-900 tabular-nums text-base sm:text-sm focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none transition"
-            />
-          </div>
-        </div>
+            ) : null
+          }
+          value={salaryMonth}
+          onChange={onSalaryChange}
+          placeholder={payroll.smmlv}
+          size="md"
+          enterKeyHint="next"
+        />
 
-        <div>
-          <label
-            htmlFor="auxilioTransporte"
-            className="block text-sm font-medium text-slate-700 mb-1.5"
-          >
-            Auxilio de transporte mensual (COP)
-          </label>
-          <div className="relative">
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-sm text-slate-400"
-            >
-              $
-            </span>
-            <input
-              id="auxilioTransporte"
-              name="auxilioTransporte"
-              type="text"
-              inputMode="numeric"
-              enterKeyHint="done"
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-              value={formatCOPInput(auxilioTransporte)}
-              onChange={(e) => onAuxilioChange(parseCOPInput(e.target.value))}
-              placeholder={formatCOPInput(payroll.auxilioTransporteLegal)}
-              className="w-full rounded-xl border border-slate-300 bg-white pl-7 pr-3.5 py-2.5 text-slate-900 tabular-nums text-base sm:text-sm focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none transition"
-            />
-          </div>
-        </div>
+        <CurrencyInput
+          id="auxilioTransporte"
+          name="auxilioTransporte"
+          label="Auxilio de transporte mensual (COP)"
+          value={auxilioTransporte}
+          onChange={onAuxilioChange}
+          placeholder={payroll.auxilioTransporteLegal}
+          size="md"
+          enterKeyHint="done"
+        />
       </div>
 
       {payroll.exceedsTwoSmmlv && (

@@ -1,16 +1,30 @@
 import { useMemo, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import {
-  ARL_RISK_RATES,
   PERIOD_META,
   calculateBenefitsAndEmployerCost,
   formatCOP,
+  formatPercent,
   normalizePeriodType,
 } from '../lib/payroll.js';
+import EmployerControls from './ui/EmployerControls.jsx';
 
-export default function BenefitsAndCostCard({ payroll }) {
-  const [arlRiskClass, setArlRiskClass] = useState(1);
-  const [exonerated, setExonerated] = useState(true);
+export default function BenefitsAndCostCard({
+  payroll,
+  arlRiskClass: controlledArlRiskClass,
+  onArlRiskClassChange,
+  exonerated: controlledExonerated,
+  onExoneratedChange,
+}) {
+  const [localArlRiskClass, setLocalArlRiskClass] = useState(1);
+  const [localExonerated, setLocalExonerated] = useState(true);
+
+  const arlRiskClass =
+    controlledArlRiskClass !== undefined ? controlledArlRiskClass : localArlRiskClass;
+  const exonerated =
+    controlledExonerated !== undefined ? controlledExonerated : localExonerated;
+  const handleArlChange = onArlRiskClassChange || setLocalArlRiskClass;
+  const handleExoneratedChange = onExoneratedChange || setLocalExonerated;
 
   const periodMeta = PERIOD_META[normalizePeriodType(payroll.periodType)];
 
@@ -37,40 +51,17 @@ export default function BenefitsAndCostCard({ payroll }) {
       </summary>
 
       <div className="px-5 pb-5 pt-2 border-t border-slate-100 space-y-4 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 bg-slate-50 rounded-xl p-3 border border-slate-200/70">
-          <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer select-none">
-            <input
-              id="employer-exonerated"
-              type="checkbox"
-              checked={exonerated}
-              onChange={(e) => setExonerated(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-sky-700"
-            />
-            <span>
-              {summary.is2027HealthReform
-                ? 'Exonerado Art. 114-1 E.T. (≤ 3 SMMLV · marginal)'
-                : 'Exonerado Art. 114-1 E.T. (< 10 SMMLV)'}
-            </span>
-          </label>
-
-          <div className="flex items-center gap-1.5">
-            <label htmlFor="arl-risk-select" className="text-slate-600 font-medium">
-              ARL:
-            </label>
-            <select
-              id="arl-risk-select"
-              value={arlRiskClass}
-              onChange={(e) => setArlRiskClass(Number(e.target.value))}
-              className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800 focus:border-sky-600 focus:outline-none"
-            >
-              {Object.entries(ARL_RISK_RATES).map(([level, info]) => (
-                <option key={level} value={level}>
-                  {info.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+        <EmployerControls
+          exonerated={exonerated}
+          onExoneratedChange={handleExoneratedChange}
+          arlRiskClass={arlRiskClass}
+          onArlRiskClassChange={handleArlChange}
+          is2027HealthReform={summary.is2027HealthReform}
+          exonerationId="employer-exonerated"
+          arlId="arl-risk-select"
+          exonerationLabelFull
+          className="flex flex-wrap items-center justify-between gap-2.5 bg-slate-50 rounded-xl p-3 border border-slate-200/70"
+        />
 
         <div>
           <p className="font-bold uppercase tracking-wider text-slate-500 mb-1.5">
@@ -121,7 +112,7 @@ export default function BenefitsAndCostCard({ payroll }) {
             </div>
             <div className="flex justify-between py-1.5">
               <dt className="text-slate-600">
-                ARL ({(summary.arlRate * 100).toFixed(3).replace('.', ',')}%)
+                ARL ({formatPercent(summary.arlRate, 3)})
               </dt>
               <dd className="font-medium text-slate-900">{formatCOP(summary.aportesEmpleador.arl)}</dd>
             </div>

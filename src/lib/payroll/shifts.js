@@ -1,0 +1,408 @@
+import {
+  convertDate,
+  convertInputDate,
+  esDiaDescansoObligatorio,
+  getHolidayName,
+  normalizeRestDayOfWeek,
+} from './calendar.js';
+import { esHoraNocturna, getHorasOrdinariasDia } from './legalRules.js';
+import { buildPeriodDates, normalizePeriodType } from './periods.js';
+
+export const SLOT_MINUTES = 30;
+export const SLOT_HOURS = 0.5;
+export const HALF_HOUR_OPTIONS = Array.from({ length: 48 }, (_, i) => i * 0.5);
+export const LUNCH_OPTIONS = [0, 0.5, 1, 1.5, 2];
+
+export const PRESET_DEFAULTS = {
+  office: { startHour: 8, endHour: 17, lunchHours: 1, forceSkipSaturdays: true },
+  morning: { startHour: 6, endHour: null, lunchHours: 0, forceSkipSaturdays: false },
+  afternoon: { startHour: 14, endHour: null, lunchHours: 0, forceSkipSaturdays: false },
+  night: { startHour: 22, endHour: null, lunchHours: 0, forceSkipSaturdays: false },
+  rotational_2x2x2: { startHour: 6, endHour: 18, lunchHours: 0, isRotational: true, forceSkipSaturdays: false },
+};
+
+export const EMPTY_NOVEDADES = {
+  ausenciaNoRemunerada: 0,
+  incapacidadEps: 0,
+  incapacidadArl: 0,
+  vacaciones: 0,
+};
+
+const NOVEDAD_KEYS = [
+  'ausenciaNoRemunerada',
+  'incapacidadEps',
+  'incapacidadArl',
+  'vacaciones',
+];
+
+export function roundToHalf(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round(num * 2) / 2;
+}
+
+export function normalizeHalfHour(value, fallback = 6) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  const rounded = Math.round(num * 2) / 2;
+  return ((rounded % 24) + 24) % 24;
+}
+
+export function formatHalfHour(hourValue) {
+  const normalized = normalizeHalfHour(hourValue, 0);
+  const hours = Math.floor(normalized);
+  const minutes = Math.round((normalized - hours) * 60);
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+
+export function formatHours(hours) {
+  const rounded = roundToHalf(hours);
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+export function getElapsedHours(startHour, endHour) {
+  const s = normalizeHalfHour(startHour, 0);
+  const e = normalizeHalfHour(endHour, 0);
+  if (s === e) return 0;
+  return e > s ? roundToHalf(e - s) : roundToHalf(24 - s + e);
+}
+
+export function crossesMidnight(startHour, endHour) {
+  const s = normalizeHalfHour(startHour, 0);
+  const e = normalizeHalfHour(endHour, 0);
+  return s !== e && e < s;
+}
+
+export function getNetWorkedHours(day) {
+  if (!day || day.worked === false) return 0;
+  const hasEndHour = day.endHour !== undefined && day.endHour !== null && day.endHour !== '';
+  if (!hasEndHour) {
+    return Math.max(0, roundToHalf(Number(day.numHours) || 0));
+  }
+  const elapsed = getElapsedHours(day.startHour, day.endHour);
+  if (elapsed <= 0) return 0;
+  const lunch = Math.max(0, roundToHalf(Number(day.lunchHours) || 0));
+  return Math.max(0, roundToHalf(elapsed - Math.min(lunch, elapsed)));
+}
+
+export function isOvertimeType(tipo) {
+  return (
+    tipo === 'extra_diurna' ||
+    tipo === 'extra_nocturna' ||
+    tipo === 'extra_dominical_diurna' ||
+    tipo === 'extra_dominical_nocturna'
+  );
+}
+
+export function buildInitialDays(
+  startDateStr,
+  {
+    periodType = 'quincenal',
+    skipSundaysAndHolidays = true,
+    skipSaturdays = false,
+    mandatoryRestDayOfWeek = 0,
+    startHour = 6,
+    endHour = null,
+    lunchHours = 0,
+    numHours = null,
+  } = {}
+) {
+  const safeRestDay = normalizeRestDayOfWeek(mandatoryRestDayOfWeek);
+  const workWeekDays = skipSaturdays ? 5 : 6;
+  const safeStart = normalizeHalfHour(startHour, 6);
+  const safeLunch = Math.max(0, roundToHalf(lunchHours));
+
+  return buildPeriodDates(startDateStr, periodType).map((dateObj) => {
+    const dateStr = convertDate(dateObj);
+    const holidayName = getHolidayName(dateObj);
+    const dayOfWeek = dateObj.getDay();
+    const isSunday = dayOfWeek === 0;
+    const isSaturday = dayOfWeek === 6;
+    const isMandatoryRestDay = dayOfWeek === safeRestDay;
+    const isRestDay = isMandatoryRestDay || Boolean(holidayName);
+    const shouldRest =
+      (skipSundaysAndHolidays && isRestDay) || (skipSaturdays && isSaturday);
+
+    const defaultWorkedHours =
+      numHours !== null ? Math.max(0, roundToHalf(numHours)) : getHorasOrdinariasDia(dateObj, workWeekDays);
+
+    const resolvedEndHour =
+      endHour !== null && endHour !== undefined
+        ? normalizeHalfHour(endHour, safeStart)
+        : normalizeHalfHour(safeStart + defaultWorkedHours + safeLunch, safeStart);
+
+    const worked = !shouldRest && (numHours === null || defaultWorkedHours > 0);
+    const dayObj = {
+      date: dateStr,
+      dayOfWeek,
+      isSunday,
+      isSaturday,
+      isMandatoryRestDay,
+      holidayName,
+      isRestDay,
+      worked,
+      startHour: safeStart,
+      endHour: resolvedEndHour,
+      lunchHours: safeLunch,
+    };
+
+    return {
+      ...dayObj,
+      numHours: getNetWorkedHours(dayObj),
+    };
+  });
+}
+
+// Genera bloques trabajados de 30 minutos omitiendo la pausa no remunerada (CST Art. 167)
+// en el punto medio del turno para preservar con exactitud los cruces nocturnos (19:00) y de medianoche.
+export function listWorkedSlots(dateObj, startHour, elapsedHours, lunchHours = 0) {
+  const elapsedSlots = Math.max(0, Math.round(elapsedHours * 2));
+  const lunchSlots = Math.min(elapsedSlots, Math.max(0, Math.round(lunchHours * 2)));
+  if (elapsedSlots - lunchSlots <= 0) return [];
+
+  const lunchStartSlot = lunchSlots > 0 ? Math.floor((elapsedSlots - lunchSlots) / 2) : -1;
+  const lunchEndSlot = lunchSlots > 0 ? lunchStartSlot + lunchSlots : -1;
+
+  const year = dateObj.getFullYear();
+  const month = dateObj.getMonth();
+  const day = dateObj.getDate();
+  const startTotalMinutes = Math.round(normalizeHalfHour(startHour, 0) * 60);
+
+  const slots = [];
+  for (let i = 0; i < elapsedSlots; i++) {
+    if (i >= lunchStartSlot && i < lunchEndSlot) continue;
+    const totalMinutes = startTotalMinutes + i * SLOT_MINUTES;
+    const hour = Math.floor(totalMinutes / 60);
+    const minute = totalMinutes % 60;
+    slots.push(new Date(year, month, day, hour, minute));
+  }
+  return slots;
+}
+
+export function classifySlots(
+  slotDates,
+  {
+    workWeekDays = 6,
+    flexibleSchedule = false,
+    forceAllOvertime = false,
+    remainingWeeklyOrdinarySlots = Infinity,
+    mandatoryRestDayOfWeek = 0,
+  } = {}
+) {
+  const safeRestDay = normalizeRestDayOfWeek(mandatoryRestDayOfWeek);
+  let remainingWeekly = remainingWeeklyOrdinarySlots;
+
+  return slotDates.map((slotDate, index) => {
+    const domingo = esDiaDescansoObligatorio(slotDate, safeRestDay);
+    const horaNoche = esHoraNocturna(slotDate);
+    const ordinarySlots = forceAllOvertime
+      ? 0
+      : Math.round(getHorasOrdinariasDia(slotDate, workWeekDays, flexibleSchedule) * 2);
+
+    const withinDailyLimit = index < ordinarySlots;
+    const withinWeeklyLimit = domingo || remainingWeekly > 0;
+    const isOrdinary = withinDailyLimit && withinWeeklyLimit;
+
+    if (isOrdinary) {
+      if (!domingo && Number.isFinite(remainingWeekly)) {
+        remainingWeekly -= 1;
+      }
+      if (!horaNoche && !domingo) return 'ordinaria';
+      if (horaNoche && !domingo) return 'recargo_nocturno';
+      if (!horaNoche && domingo) return 'dominical_diurna';
+      return 'dominical_nocturna';
+    }
+
+    if (!horaNoche && !domingo) return 'extra_diurna';
+    if (horaNoche && !domingo) return 'extra_nocturna';
+    if (!horaNoche && domingo) return 'extra_dominical_diurna';
+    return 'extra_dominical_nocturna';
+  });
+}
+
+export function applyRotational2x2x2(days) {
+  return days.map((day, idx) => {
+    const phase = idx % 6;
+    if (phase < 2) {
+      const updated = { ...day, worked: true, startHour: 6, endHour: 18, lunchHours: 0 };
+      return { ...updated, numHours: getNetWorkedHours(updated) };
+    }
+    if (phase < 4) {
+      const updated = { ...day, worked: true, startHour: 18, endHour: 6, lunchHours: 0 };
+      return { ...updated, numHours: getNetWorkedHours(updated) };
+    }
+    return { ...day, worked: false, startHour: 6, endHour: 18, lunchHours: 0, numHours: 0 };
+  });
+}
+
+export function buildDaysForPreset(
+  startDate,
+  activePreset,
+  { periodType = 'quincenal', skipRestDays, skipSaturdays, mandatoryRestDayOfWeek = 0 } = {}
+) {
+  const safePeriodType = normalizePeriodType(periodType);
+  const safeRestDay = normalizeRestDayOfWeek(mandatoryRestDayOfWeek);
+
+  if (activePreset === null) {
+    return buildInitialDays(startDate, {
+      periodType: safePeriodType,
+      skipSundaysAndHolidays: skipRestDays,
+      skipSaturdays,
+      mandatoryRestDayOfWeek: safeRestDay,
+      startHour: 6,
+      lunchHours: 0,
+      numHours: 0,
+    });
+  }
+
+  if (activePreset === 'rotational_2x2x2') {
+    const base = buildInitialDays(startDate, {
+      periodType: safePeriodType,
+      skipSundaysAndHolidays: false,
+      skipSaturdays: false,
+      mandatoryRestDayOfWeek: safeRestDay,
+      startHour: 6,
+      endHour: 18,
+      lunchHours: 0,
+    });
+    return applyRotational2x2x2(base);
+  }
+
+  const presetConfig = PRESET_DEFAULTS[activePreset] || PRESET_DEFAULTS.morning;
+  return buildInitialDays(startDate, {
+    periodType: safePeriodType,
+    skipSundaysAndHolidays: skipRestDays,
+    skipSaturdays,
+    mandatoryRestDayOfWeek: safeRestDay,
+    startHour: presetConfig.startHour,
+    endHour: presetConfig.endHour,
+    lunchHours: presetConfig.lunchHours,
+  });
+}
+
+export function clampNovedades(nov, maxDays) {
+  let remaining = Math.max(0, maxDays);
+  const next = {};
+  for (const key of NOVEDAD_KEYS) {
+    const val = Math.max(0, Math.floor(Number(nov?.[key]) || 0));
+    const clamped = Math.min(val, remaining);
+    next[key] = clamped;
+    remaining -= clamped;
+  }
+  return next;
+}
+
+export function applyPresetToDays(days, preset, { skipRestDays = true, skipSaturdays = false } = {}) {
+  if (preset.isRotational) {
+    return applyRotational2x2x2(days);
+  }
+
+  const nextSkipSaturdays = preset.forceSkipSaturdays ? true : skipSaturdays;
+  const nextWorkWeekDays = nextSkipSaturdays ? 5 : 6;
+
+  return days.map((day) => {
+    const dateObj = convertInputDate(day.date);
+    const defaultHours = getHorasOrdinariasDia(dateObj, nextWorkWeekDays, false);
+    const startHour = preset.startHour;
+    const lunchHours = preset.lunchHours ?? 0;
+    const endHour =
+      preset.endHour !== null && preset.endHour !== undefined
+        ? preset.endHour
+        : normalizeHalfHour(startHour + defaultHours + lunchHours, startHour);
+    const shouldRest =
+      (skipRestDays && day.isRestDay) || (nextSkipSaturdays && day.isSaturday);
+
+    const updated = {
+      ...day,
+      worked: !shouldRest,
+      startHour,
+      endHour,
+      lunchHours,
+    };
+    return {
+      ...updated,
+      numHours: getNetWorkedHours(updated),
+    };
+  });
+}
+
+export function toggleRestDays(days, skipRestDays, { skipSaturdays = false } = {}) {
+  return days.map((day) => {
+    if (!day.isRestDay) return day;
+    const shouldRest = skipRestDays || (skipSaturdays && day.isSaturday);
+    const updated = {
+      ...day,
+      worked: !shouldRest,
+    };
+    return {
+      ...updated,
+      numHours: getNetWorkedHours(updated),
+    };
+  });
+}
+
+export function toggleSaturdays(
+  days,
+  skipSaturdays,
+  { skipRestDays = true, activePreset = null } = {}
+) {
+  const nextWorkWeekDays = skipSaturdays ? 5 : 6;
+  const presetConfig = activePreset ? PRESET_DEFAULTS[activePreset] : null;
+  const shouldClearOfficePreset = !skipSaturdays && activePreset === 'office';
+
+  return days.map((day) => {
+    const dateObj = convertInputDate(day.date);
+    const defaultHours = getHorasOrdinariasDia(dateObj, nextWorkWeekDays, false);
+
+    let worked = day.worked;
+    if (day.isSaturday) {
+      const shouldRest = skipSaturdays || (skipRestDays && day.isRestDay);
+      worked = !shouldRest;
+    }
+
+    let endHour = day.endHour;
+    if (presetConfig && presetConfig.endHour === null) {
+      endHour = normalizeHalfHour(
+        day.startHour + defaultHours + (day.lunchHours || 0),
+        day.startHour
+      );
+    } else if (shouldClearOfficePreset) {
+      endHour = normalizeHalfHour(
+        day.startHour + defaultHours + (day.lunchHours || 0),
+        day.startHour
+      );
+    }
+
+    const updated = {
+      ...day,
+      worked,
+      endHour,
+    };
+    return {
+      ...updated,
+      numHours: getNetWorkedHours(updated),
+    };
+  });
+}
+
+export function copyDayScheduleToWorked(days, sourceIndex) {
+  const source = days[sourceIndex];
+  if (!source) return days;
+  return days.map((day) => {
+    if (day.worked === false) return day;
+    const updated = {
+      ...day,
+      startHour: source.startHour,
+      endHour: source.endHour,
+      lunchHours: source.lunchHours,
+    };
+    return {
+      ...updated,
+      numHours: getNetWorkedHours(updated),
+    };
+  });
+}
+
+export function clearAllDays(days) {
+  return days.map((day) => ({ ...day, worked: false, numHours: 0 }));
+}
