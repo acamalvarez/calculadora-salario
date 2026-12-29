@@ -1,6 +1,7 @@
 import { Copy, Check, Printer, Share2 } from 'lucide-react';
 import {
   HOUR_CATEGORY_LABELS,
+  MANUAL_HOUR_KEYS,
   PERIOD_META,
   formatCOP,
   formatHalfHour,
@@ -18,6 +19,11 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
 
   const periodMeta = PERIOD_META[normalizePeriodType(payroll.periodType)];
   const diasPeriodo = payroll.diasPeriodo ?? payroll.diasQuincena;
+  const isTotalsMode = payroll.inputMode === 'totals';
+  const totalSurchargeHours = MANUAL_HOUR_KEYS.reduce(
+    (sum, key) => sum + (payroll.sumTotalTipoHora[key] || 0),
+    0
+  );
 
   function handleCopy() {
     const summary = buildPlainTextSummary(payroll, startDate, endDate);
@@ -67,8 +73,17 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
       <div className="p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-4 border-b border-slate-100 text-xs text-slate-500">
           <span>
-            Ordinarias diurnas:{' '}
-            <strong className="text-slate-800">{formatHours(payroll.sumTotalTipoHora.ordinaria)} h</strong>
+            {isTotalsMode ? (
+              <>
+                Extras / recargos:{' '}
+                <strong className="text-slate-800">{formatHours(totalSurchargeHours)} h</strong>
+              </>
+            ) : (
+              <>
+                Ordinarias diurnas:{' '}
+                <strong className="text-slate-800">{formatHours(payroll.sumTotalTipoHora.ordinaria)} h</strong>
+              </>
+            )}
           </span>
           <span>
             Valor hora: <strong className="text-slate-800 tabular-nums">{formatCOP(payroll.salaryHour)}</strong>
@@ -245,7 +260,7 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
           </tbody>
         </table>
 
-        {workedDays.length > 0 && (
+        {!isTotalsMode && workedDays.length > 0 && (
           <div className={`hidden print:block ${compactPrint ? 'mt-4 pt-3' : 'mt-6 pt-4'} border-t border-slate-200`}>
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
               Detalle de turnos laborados ({workedDays.length} días)

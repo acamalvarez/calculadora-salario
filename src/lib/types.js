@@ -8,6 +8,21 @@
  */
 
 /**
+ * @typedef {'daily' | 'totals'} InputMode
+ */
+
+/**
+ * @typedef {Object} ManualHours
+ * @property {number} recargo_nocturno
+ * @property {number} extra_diurna
+ * @property {number} extra_nocturna
+ * @property {number} dominical_diurna
+ * @property {number} extra_dominical_diurna
+ * @property {number} dominical_nocturna
+ * @property {number} extra_dominical_nocturna
+ */
+
+/**
  * @typedef {Object} DayEntry
  * @property {string} date - ISO date string (YYYY-MM-DD).
  * @property {number} dayOfWeek - 0 (Sunday) to 6 (Saturday).
@@ -46,6 +61,7 @@
 /**
  * @typedef {Object} PayrollResult
  * @property {PeriodType} periodType
+ * @property {InputMode} inputMode
  * @property {HoursByType} sumTotalTipoHora
  * @property {Record<string, number>} pagoPorTipoHora
  * @property {Record<string, { hoursByType: HoursByType, extraPay: number }>} dayBreakdowns
@@ -96,7 +112,9 @@
  * @property {boolean} exceedsTwoSmmlv
  * @property {Array<{ date: string, hours: number }>} overtimeDailyExceeded
  * @property {Array<{ weekStart: string, hours: number }>} overtimeWeeklyExceeded
+ * @property {{ hours: number, limit: number } | null} overtimePeriodExceeded
  * @property {boolean} hasOvertimeCapWarning
+ * @property {boolean} hasMidPeriodRuleChange
  * @property {number} recargoDominicalPercent
  * @property {number} nightStartHour
  */

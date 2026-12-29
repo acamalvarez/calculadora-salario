@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ARL_RISK_RATES,
+  EMPTY_MANUAL_HOURS,
   EMPTY_NOVEDADES,
+  MANUAL_HOUR_KEYS,
   applyPresetToDays,
   buildDaysForPreset,
   calculatePayroll,
@@ -9,14 +11,18 @@ import {
   clearAllDays,
   convertInputDate,
   copyDayScheduleToWorked,
+  formatHours,
   getAdjacentPeriodDate,
   getDiasPeriodo,
   getHorasOrdinariasDia,
   getInitialPeriodDate,
   getLegalValuesForDate,
   getNetWorkedHours,
+  normalizeInputMode,
+  normalizeManualHours,
   normalizePeriodType,
   normalizeRestDayOfWeek,
+  sanitizeManualHourInput,
   snapDateToPeriodStart,
   toggleRestDays,
   toggleSaturdays,
@@ -34,6 +40,15 @@ function normalizeEmployerSettings(state) {
   const arlRiskClass = ARL_RISK_RATES[rawRisk] ? Number(rawRisk) : 1;
   const exonerated = state?.exonerated !== undefined ? Boolean(state.exonerated) : true;
   return { arlRiskClass, exonerated };
+}
+
+function toManualHourInputMap(raw) {
+  const normalized = normalizeManualHours(raw);
+  const map = {};
+  for (const key of MANUAL_HOUR_KEYS) {
+    map[key] = normalized[key] > 0 ? formatHours(normalized[key]) : '';
+  }
+  return map;
 }
 
 function resolveInitialState() {
@@ -54,6 +69,8 @@ function resolveInitialState() {
   const initialLegal = getLegalValuesForDate(convertInputDate(initialDate));
   return {
     periodType: initialPeriod,
+    inputMode: 'daily',
+    manualHours: { ...EMPTY_MANUAL_HOURS },
     salaryMonth: String(initialLegal.smmlv),
     auxilioTransporte: String(initialLegal.auxilioTransporte),
     startDate: initialDate,
@@ -80,6 +97,8 @@ export function usePayrollCalculator() {
   const initial = useMemo(() => resolveInitialState(), []);
 
   const [periodType, setPeriodType] = useState(normalizePeriodType(initial.periodType));
+  const [inputMode, setInputMode] = useState(normalizeInputMode(initial.inputMode));
+  const [manualHours, setManualHours] = useState(() => toManualHourInputMap(initial.manualHours));
   const [salaryMonth, setSalaryMonth] = useState(initial.salaryMonth);
   const [auxilioTransporte, setAuxilioTransporte] = useState(initial.auxilioTransporte);
   const [startDate, setStartDate] = useState(initial.startDate);
@@ -98,10 +117,13 @@ export function usePayrollCalculator() {
   const [exonerated, setExonerated] = useState(initial.exonerated);
 
   const workWeekDays = skipSaturdays ? 5 : 6;
+  const normalizedManualHours = useMemo(() => normalizeManualHours(manualHours), [manualHours]);
 
   useEffect(() => {
     saveStateToStorage({
       periodType,
+      inputMode,
+      manualHours: normalizedManualHours,
       salaryMonth,
       auxilioTransporte,
       startDate,
@@ -119,6 +141,8 @@ export function usePayrollCalculator() {
     });
   }, [
     periodType,
+    inputMode,
+    normalizedManualHours,
     salaryMonth,
     auxilioTransporte,
     startDate,
@@ -135,12 +159,14 @@ export function usePayrollCalculator() {
     exonerated,
   ]);
 
-  const payroll = useMemo(() => {
+  const dailyPayrollPreview = useMemo(() => {
     return calculatePayroll({
       salaryMonth: parseFloat(salaryMonth) || 0,
       auxilioTransporteMonth: parseFloat(auxilioTransporte) || 0,
       days,
       periodType,
+      inputMode: 'daily',
+      startDate,
       compensatorio: parseFloat(compensatorio) || 0,
       compensatorioMode,
       workWeekDays,
@@ -153,6 +179,7 @@ export function usePayrollCalculator() {
     auxilioTransporte,
     days,
     periodType,
+    startDate,
     compensatorio,
     compensatorioMode,
     workWeekDays,
@@ -161,6 +188,46 @@ export function usePayrollCalculator() {
     mandatoryRestDayOfWeek,
     novedades,
   ]);
+
+  const payroll = useMemo(() => {
+    if (inputMode === 'daily') return dailyPayrollPreview;
+    return calculatePayroll({
+      salaryMonth: parseFloat(salaryMonth) || 0,
+      auxilioTransporteMonth: parseFloat(auxilioTransporte) || 0,
+      days,
+      periodType,
+      inputMode: 'totals',
+      manualHours: normalizedManualHours,
+      startDate,
+      compensatorio: parseFloat(compensatorio) || 0,
+      compensatorioMode,
+      workWeekDays,
+      flexibleSchedule: skipSaturdays && flexibleSchedule,
+      mandatoryRestDayOfWeek,
+      novedades,
+    });
+  }, [
+    inputMode,
+    dailyPayrollPreview,
+    salaryMonth,
+    auxilioTransporte,
+    days,
+    periodType,
+    normalizedManualHours,
+    startDate,
+    compensatorio,
+    compensatorioMode,
+    workWeekDays,
+    skipSaturdays,
+    flexibleSchedule,
+    mandatoryRestDayOfWeek,
+    novedades,
+  ]);
+
+  const hasDailyExtraHours = useMemo(
+    () => MANUAL_HOUR_KEYS.some((key) => (dailyPayrollPreview.sumTotalTipoHora[key] || 0) > 0),
+    [dailyPayrollPreview.sumTotalTipoHora]
+  );
 
   function applyPeriodAndDate(nextPeriod, nextDate, nextRestDay = mandatoryRestDayOfWeek) {
     if (!nextDate) return;
@@ -287,9 +354,51 @@ export function usePayrollCalculator() {
     setNovedades((prev) => ({ ...prev, [field]: parsed }));
   }, []);
 
+  const handleInputModeChange = useCallback(
+    (nextMode) => {
+      const safeMode = normalizeInputMode(nextMode);
+      if (safeMode === inputMode) return;
+      const targetDominicales =
+        safeMode === 'daily'
+          ? dailyPayrollPreview.totalHorasDominicales
+          : normalizedManualHours.dominical_diurna + normalizedManualHours.dominical_nocturna;
+      if ((parseFloat(compensatorio) || 0) > targetDominicales) {
+        setCompensatorio('0');
+      }
+      setInputMode(safeMode);
+    },
+    [inputMode, dailyPayrollPreview.totalHorasDominicales, normalizedManualHours, compensatorio]
+  );
+
+  const handleUpdateManualHour = useCallback((key, rawValue) => {
+    if (!MANUAL_HOUR_KEYS.includes(key)) return;
+    const sanitized = sanitizeManualHourInput(rawValue);
+    setManualHours((prev) => ({ ...prev, [key]: sanitized }));
+  }, []);
+
+  const handleClearManualHours = useCallback(() => {
+    const empty = {};
+    for (const key of MANUAL_HOUR_KEYS) {
+      empty[key] = '';
+    }
+    setManualHours(empty);
+    setCompensatorio('0');
+  }, []);
+
+  const handleImportDailyToManualHours = useCallback(() => {
+    const next = {};
+    for (const key of MANUAL_HOUR_KEYS) {
+      const val = dailyPayrollPreview.sumTotalTipoHora[key] || 0;
+      next[key] = val > 0 ? formatHours(val) : '';
+    }
+    setManualHours(next);
+  }, [dailyPayrollPreview.sumTotalTipoHora]);
+
   function handleGetShareUrl() {
     const query = serializeStateToParams({
       periodType,
+      inputMode,
+      manualHours: normalizedManualHours,
       salaryMonth,
       auxilioTransporte,
       startDate,
@@ -313,6 +422,7 @@ export function usePayrollCalculator() {
   function handleApplyOptimizerScenario(scenarioB, targetYearMonth) {
     const targetStartDate = `${targetYearMonth}-01`;
     const applied = applyScenarioToPeriodDays(targetStartDate, 'mensual', scenarioB);
+    setInputMode('daily');
     setPeriodType('mensual');
     setStartDate(targetStartDate);
     setActivePreset(applied.activePreset);
@@ -347,6 +457,9 @@ export function usePayrollCalculator() {
 
   return {
     periodType,
+    inputMode,
+    manualHours,
+    hasDailyExtraHours,
     salaryMonth,
     auxilioTransporte,
     startDate,
@@ -372,6 +485,10 @@ export function usePayrollCalculator() {
     setArlRiskClass,
     setExonerated,
     handlePeriodTypeChange,
+    handleInputModeChange,
+    handleUpdateManualHour,
+    handleClearManualHours,
+    handleImportDailyToManualHours,
     handleStartDateChange,
     handleQuickPeriod,
     handleStepPeriod,

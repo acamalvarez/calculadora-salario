@@ -35,6 +35,61 @@ const NOVEDAD_KEYS = [
   'vacaciones',
 ];
 
+export const MANUAL_HOUR_KEYS = [
+  'recargo_nocturno',
+  'extra_diurna',
+  'extra_nocturna',
+  'dominical_diurna',
+  'extra_dominical_diurna',
+  'dominical_nocturna',
+  'extra_dominical_nocturna',
+];
+
+export const EMPTY_MANUAL_HOURS = {
+  recargo_nocturno: 0,
+  extra_diurna: 0,
+  extra_nocturna: 0,
+  dominical_diurna: 0,
+  extra_dominical_diurna: 0,
+  dominical_nocturna: 0,
+  extra_dominical_nocturna: 0,
+};
+
+export function normalizeInputMode(mode) {
+  return mode === 'totals' ? 'totals' : 'daily';
+}
+
+export function parseManualHourValue(raw) {
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw <= 0) return 0;
+    return Math.round(raw * 100) / 100;
+  }
+  const normalized = String(raw ?? '').trim().replace(',', '.');
+  if (!normalized) return 0;
+  const num = Number(normalized);
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  return Math.round(num * 100) / 100;
+}
+
+export function sanitizeManualHourInput(raw) {
+  const cleaned = String(raw ?? '').replace(/[^0-9.,]/g, '');
+  if (!cleaned) return '';
+  const sepIndex = cleaned.search(/[.,]/);
+  if (sepIndex === -1) return cleaned;
+  const intPart = cleaned.slice(0, sepIndex);
+  const sepChar = cleaned[sepIndex];
+  const decPart = cleaned.slice(sepIndex + 1).replace(/[.,]/g, '').slice(0, 2);
+  return `${intPart}${sepChar}${decPart}`;
+}
+
+export function normalizeManualHours(raw) {
+  const next = {};
+  for (const key of MANUAL_HOUR_KEYS) {
+    next[key] = parseManualHourValue(raw?.[key]);
+  }
+  return next;
+}
+
 export function roundToHalf(value) {
   const num = Number(value);
   if (!Number.isFinite(num)) return 0;
@@ -56,8 +111,10 @@ export function formatHalfHour(hourValue) {
 }
 
 export function formatHours(hours) {
-  const rounded = roundToHalf(hours);
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  const num = Number(hours);
+  if (!Number.isFinite(num)) return '0';
+  const rounded = Math.round(num * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
 }
 
 export function getElapsedHours(startHour, endHour) {

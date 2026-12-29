@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react';
-import { Calculator, ArrowDown, SlidersHorizontal, Info } from 'lucide-react';
+import { Calculator, ArrowDown, SlidersHorizontal, Info, CalendarDays, Clock } from 'lucide-react';
 import { formatCOP } from './lib/payroll.js';
 import { getWeekdayRestOption } from './lib/optimizer.js';
 import { usePayrollCalculator } from './hooks/usePayrollCalculator.js';
 import SalaryConfig from './components/SalaryConfig.jsx';
 import ShiftPresets from './components/ShiftPresets.jsx';
 import DayScheduleTable from './components/DayScheduleTable.jsx';
+import ManualHoursSection from './components/ManualHoursSection.jsx';
 import NovedadesSection from './components/NovedadesSection.jsx';
 import CompensatorioSection from './components/CompensatorioSection.jsx';
 import PayslipCard from './components/PayslipCard.jsx';
@@ -127,7 +128,7 @@ export default function App() {
           aria-labelledby="tab-calculator"
           hidden={activeTab !== 'calculator'}
         >
-          {calc.mandatoryRestDayOfWeek !== 0 && (
+          {calc.inputMode === 'daily' && calc.mandatoryRestDayOfWeek !== 0 && (
             <div className="no-print mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs text-sky-900">
               <span className="inline-flex items-center gap-2">
                 <Info className="w-4 h-4 text-sky-700 shrink-0" aria-hidden="true" />
@@ -149,6 +150,7 @@ export default function App() {
             <div className="no-print lg:col-span-7 space-y-6">
               <SalaryConfig
                 periodType={calc.periodType}
+                inputMode={calc.inputMode}
                 salaryMonth={calc.salaryMonth}
                 auxilioTransporte={calc.auxilioTransporte}
                 startDate={calc.startDate}
@@ -162,46 +164,135 @@ export default function App() {
                 payroll={calc.payroll}
               />
 
-              <ShiftPresets
-                periodType={calc.periodType}
-                skipRestDays={calc.skipRestDays}
-                skipSaturdays={calc.skipSaturdays}
-                flexibleSchedule={calc.flexibleSchedule}
-                ordinaryHoursPerDay={calc.ordinaryHoursPerDay}
-                weeklyMaxHours={calc.payroll.horasSemanales}
-                activePreset={calc.activePreset}
-                onToggleSkipRestDays={calc.handleToggleSkipRestDays}
-                onToggleSkipSaturdays={calc.handleToggleSkipSaturdays}
-                onToggleFlexibleSchedule={calc.setFlexibleSchedule}
-                onApplyPreset={calc.handleApplyPreset}
-                onClearAll={calc.handleClearAll}
-              />
+              <fieldset className="border-0 p-0 m-0">
+                <legend className="sr-only">Modo de ingreso de horas</legend>
+                <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-100 p-1.5 border border-slate-200/80">
+                  {[
+                    {
+                      key: 'daily',
+                      label: 'Por días',
+                      detail: 'Turnos y horario diario',
+                      icon: CalendarDays,
+                    },
+                    {
+                      key: 'totals',
+                      label: 'Totales del periodo',
+                      detail: 'Horas acumuladas',
+                      icon: Clock,
+                    },
+                  ].map((option) => {
+                    const Icon = option.icon;
+                    const isSelected = calc.inputMode === option.key;
+                    const radioId = `input-mode-${option.key}`;
+                    return (
+                      <div key={option.key} className="relative">
+                        <input
+                          id={radioId}
+                          type="radio"
+                          name="inputMode"
+                          value={option.key}
+                          checked={isSelected}
+                          onChange={() => calc.handleInputModeChange(option.key)}
+                          className="peer sr-only"
+                        />
+                        <label
+                          htmlFor={radioId}
+                          className={`flex items-center justify-center sm:justify-start gap-2.5 rounded-xl px-3.5 py-2.5 cursor-pointer select-none transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-sky-700 peer-focus-visible:outline-offset-1 ${
+                            isSelected
+                              ? 'bg-white text-sky-900 shadow-xs border border-slate-200/80'
+                              : 'text-slate-600 hover:text-slate-900 border border-transparent'
+                          }`}
+                        >
+                          <Icon
+                            className={`w-4 h-4 shrink-0 ${isSelected ? 'text-sky-700' : 'text-slate-400'}`}
+                            aria-hidden="true"
+                          />
+                          <span className="min-w-0 text-left">
+                            <span className="block text-sm font-semibold leading-tight">
+                              {option.label}
+                            </span>
+                            <span className="hidden sm:block text-[11px] font-normal text-slate-500 leading-tight mt-0.5">
+                              {option.detail}
+                            </span>
+                          </span>
+                        </label>
+                      </div>
+                    );
+                  })}
+                </div>
+              </fieldset>
 
-              <DayScheduleTable
-                periodType={calc.periodType}
-                days={calc.days}
-                dayBreakdowns={calc.payroll.dayBreakdowns}
-                onUpdateDay={calc.handleUpdateDay}
-                onCopyDayToWorked={calc.handleCopyDayToWorked}
-                overtimeDailyExceeded={calc.payroll.overtimeDailyExceeded}
-                overtimeWeeklyExceeded={calc.payroll.overtimeWeeklyExceeded}
-              >
-                <NovedadesSection
-                  novedades={calc.novedades}
-                  onUpdateNovedad={calc.handleUpdateNovedad}
-                  novedadesError={calc.payroll.novedadesError}
-                  maxCommercialDays={calc.payroll.diasPeriodo}
-                />
-                <CompensatorioSection
+              {calc.inputMode === 'daily' ? (
+                <>
+                  <ShiftPresets
+                    periodType={calc.periodType}
+                    skipRestDays={calc.skipRestDays}
+                    skipSaturdays={calc.skipSaturdays}
+                    flexibleSchedule={calc.flexibleSchedule}
+                    ordinaryHoursPerDay={calc.ordinaryHoursPerDay}
+                    weeklyMaxHours={calc.payroll.horasSemanales}
+                    activePreset={calc.activePreset}
+                    onToggleSkipRestDays={calc.handleToggleSkipRestDays}
+                    onToggleSkipSaturdays={calc.handleToggleSkipSaturdays}
+                    onToggleFlexibleSchedule={calc.setFlexibleSchedule}
+                    onApplyPreset={calc.handleApplyPreset}
+                    onClearAll={calc.handleClearAll}
+                  />
+
+                  <DayScheduleTable
+                    periodType={calc.periodType}
+                    days={calc.days}
+                    dayBreakdowns={calc.payroll.dayBreakdowns}
+                    onUpdateDay={calc.handleUpdateDay}
+                    onCopyDayToWorked={calc.handleCopyDayToWorked}
+                    overtimeDailyExceeded={calc.payroll.overtimeDailyExceeded}
+                    overtimeWeeklyExceeded={calc.payroll.overtimeWeeklyExceeded}
+                  >
+                    <NovedadesSection
+                      novedades={calc.novedades}
+                      onUpdateNovedad={calc.handleUpdateNovedad}
+                      novedadesError={calc.payroll.novedadesError}
+                      maxCommercialDays={calc.payroll.diasPeriodo}
+                    />
+                    <CompensatorioSection
+                      periodType={calc.periodType}
+                      compensatorio={calc.compensatorio}
+                      compensatorioMode={calc.compensatorioMode}
+                      onCompensatorioChange={calc.setCompensatorio}
+                      onCompensatorioModeChange={calc.setCompensatorioMode}
+                      totalHorasDominicales={calc.payroll.totalHorasDominicales}
+                      compensatorioError={calc.payroll.compensatorioError}
+                    />
+                  </DayScheduleTable>
+                </>
+              ) : (
+                <ManualHoursSection
                   periodType={calc.periodType}
-                  compensatorio={calc.compensatorio}
-                  compensatorioMode={calc.compensatorioMode}
-                  onCompensatorioChange={calc.setCompensatorio}
-                  onCompensatorioModeChange={calc.setCompensatorioMode}
-                  totalHorasDominicales={calc.payroll.totalHorasDominicales}
-                  compensatorioError={calc.payroll.compensatorioError}
-                />
-              </DayScheduleTable>
+                  startDate={calc.startDate}
+                  manualHours={calc.manualHours}
+                  payroll={calc.payroll}
+                  hasDailyExtraHours={calc.hasDailyExtraHours}
+                  onUpdateManualHour={calc.handleUpdateManualHour}
+                  onClearManualHours={calc.handleClearManualHours}
+                  onImportDailyToManualHours={calc.handleImportDailyToManualHours}
+                >
+                  <NovedadesSection
+                    novedades={calc.novedades}
+                    onUpdateNovedad={calc.handleUpdateNovedad}
+                    novedadesError={calc.payroll.novedadesError}
+                    maxCommercialDays={calc.payroll.diasPeriodo}
+                  />
+                  <CompensatorioSection
+                    periodType={calc.periodType}
+                    compensatorio={calc.compensatorio}
+                    compensatorioMode={calc.compensatorioMode}
+                    onCompensatorioChange={calc.setCompensatorio}
+                    onCompensatorioModeChange={calc.setCompensatorioMode}
+                    totalHorasDominicales={calc.payroll.totalHorasDominicales}
+                    compensatorioError={calc.payroll.compensatorioError}
+                  />
+                </ManualHoursSection>
+              )}
             </div>
 
             <div className="print-layout-reset lg:col-span-5 lg:sticky lg:top-6">
