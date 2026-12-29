@@ -38,11 +38,20 @@ import {
   crossesMidnight,
   getNetWorkedHours,
   buildPlainTextSummary,
+  MANUAL_HOUR_KEYS,
+  EMPTY_MANUAL_HOURS,
+  normalizeInputMode,
+  parseManualHourValue,
+  sanitizeManualHourInput,
+  normalizeManualHours,
 } from '../src/lib/payroll.js';
 import {
   buildDaysForPreset,
   serializeStateToParams,
   deserializeStateFromParams,
+  saveStateToStorage,
+  loadStateFromStorage,
+  STORAGE_KEY,
 } from '../src/lib/storage.js';
 
 test('getColombianHolidays computes 18 holidays through 2025 and 19 holidays from 2026 (Ley 2578 de 2026)', () => {
@@ -972,5 +981,303 @@ test('2027 Art. 114-1 E.T. employer exoneration (Art. 23) caps at 3 SMMLV with 1
   assert.equal(Math.round(costNonExon.aportesEmpleador.sena), Math.round(pay35.ibc * 0.02));
   assert.equal(Math.round(costNonExon.aportesEmpleador.icbf), Math.round(pay35.ibc * 0.03));
 });
+
+test('totals mode calculates all 7 hour categories with free decimals across semanal, decadal, quincenal, and mensual', () => {
+  const salaryMonth = 2100000; // $10,000/h post 2026-07-15 (divisor 210)
+  const manualHours = {
+    recargo_nocturno: 2, // 0.35 -> 7,000
+    extra_diurna: 1.25, // 1.25 -> 15,625
+    extra_nocturna: 2.5, // 1.75 -> 43,750
+    dominical_diurna: 3, // 1.90 -> 57,000
+    extra_dominical_diurna: 0.75, // 2.15 -> 16,125
+    dominical_nocturna: 1.5, // 2.25 -> 33,750
+    extra_dominical_nocturna: 1, // 2.65 -> 26,500
+  };
+  const expectedPagoHoras = 7000 + 15625 + 43750 + 57000 + 16125 + 33750 + 26500; // 199,750
+
+  const cases = [
+    { periodType: 'semanal', startDate: '2026-08-03', dias: 7 },
+    { periodType: 'decadal', startDate: '2026-08-01', dias: 10 },
+    { periodType: 'quincenal', startDate: '2026-08-01', dias: 15 },
+    { periodType: 'mensual', startDate: '2026-08-01', dias: 30 },
+  ];
+
+  for (const { periodType, startDate, dias } of cases) {
+    const res = calculatePayroll({
+      salaryMonth,
+      auxilioTransporteMonth: AUXILIO_TRANSPORTE_2026,
+      periodType,
+      inputMode: 'totals',
+      manualHours,
+      startDate,
+    });
+
+    assert.equal(res.inputMode, 'totals');
+    assert.equal(res.diasPeriodo, dias);
+    assert.equal(res.horasMensuales, 210);
+    assert.equal(res.recargoDominicalPercent, 90);
+    assert.equal(Math.round(res.salaryHour), 10000);
+    assert.equal(res.sumTotalTipoHora.ordinaria, 0);
+    assert.equal(res.sumTotalTipoHora.extra_diurna, 1.25);
+    assert.equal(res.sumTotalTipoHora.extra_dominical_diurna, 0.75);
+    assert.equal(res.totalHorasDominicales, 4.5);
+    assert.equal(Math.round(res.pagoHoras), expectedPagoHoras);
+    assert.equal(Math.round(res.pagoDias), Math.round((salaryMonth / 30) * dias));
+    assert.equal(Math.round(res.pagoDiasTransporte), Math.round((AUXILIO_TRANSPORTE_2026 / 30) * dias));
+    assert.equal(res.overtimePeriodExceeded, null);
+    assert.equal(res.hasMidPeriodRuleChange, false);
+  }
+});
+
+test('totals mode applies historical 2025 and future 2027 legal rules dynamically', () => {
+  // 2025-08-01: divisor 220, recargo dominical 80% -> dominical_diurna = 1.80
+  const res2025 = calculatePayroll({
+    salaryMonth: 2200000,
+    auxilioTransporteMonth: 0,
+    periodType: 'mensual',
+    inputMode: 'totals',
+    startDate: '2025-08-01',
+    manualHours: { dominical_diurna: 4, extra_dominical_nocturna: 2 },
+  });
+  assert.equal(res2025.horasMensuales, 220);
+  assert.equal(res2025.recargoDominicalPercent, 80);
+  assert.equal(Math.round(res2025.salaryHour), 10000);
+  assert.equal(Math.round(res2025.pagoPorTipoHora.dominical_diurna), 4 * 10000 * 1.8);
+  assert.equal(Math.round(res2025.pagoPorTipoHora.extra_dominical_nocturna), 2 * 10000 * 2.55);
+  assert.equal(res2025.is2027HealthReform, false);
+
+  // 2027-08-01: divisor 210, recargo dominical 100% -> dominical_diurna = 2.00 + 2027 health reform
+  const res2027 = calculatePayroll({
+    salaryMonth: 3.5 * SMMLV_2027,
+    auxilioTransporteMonth: 0,
+    periodType: 'mensual',
+    inputMode: 'totals',
+    startDate: '2027-08-01',
+    manualHours: { dominical_diurna: 2, extra_diurna: 1 },
+  });
+  assert.equal(res2027.horasMensuales, 210);
+  assert.equal(res2027.recargoDominicalPercent, 100);
+  assert.equal(res2027.is2027HealthReform, true);
+  assert.equal(res2027.saludRate, 0.045);
+  assert.equal(Math.round(res2027.pagoPorTipoHora.dominical_diurna), Math.round(res2027.salaryHour * 2 * 2));
+  assert.equal(Math.round(res2027.pagoPorTipoHora.extra_diurna), Math.round(res2027.salaryHour * 1.25));
+
+  const employer2027 = calculateBenefitsAndEmployerCost(res2027, { arlRiskClass: 1, exonerated: true });
+  assert.equal(employer2027.exonerationMode, 'marginal_2027');
+  assert.ok(employer2027.aportesEmpleador.salud > 0);
+});
+
+test('totals mode integrates with novedades, compensatorio Art. 180/181, and employer vacaciones base', () => {
+  const salaryMonth = 2100000; // 10,000/h, 70,000/day
+  const manualHours = {
+    recargo_nocturno: 10, // 35,000 -> included in vacaciones base
+    extra_diurna: 4, // 50,000 -> excluded from vacaciones base
+    dominical_diurna: 8, // 152,000 -> excluded from vacaciones base
+  };
+
+  const habitual = calculatePayroll({
+    salaryMonth,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2026,
+    periodType: 'quincenal',
+    inputMode: 'totals',
+    startDate: '2026-08-01',
+    manualHours,
+    compensatorio: 4,
+    compensatorioMode: 'habitual',
+    novedades: { ausenciaNoRemunerada: 1, vacaciones: 2 },
+  });
+  assert.equal(habitual.compensatorioError, null);
+  assert.equal(habitual.diasBasicoOrdinario, 12);
+  assert.equal(habitual.diasTransporte, 12);
+  assert.equal(Math.round(habitual.valorHorasCompensatorio), 40000);
+
+  const ocasional = calculatePayroll({
+    salaryMonth,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2026,
+    periodType: 'quincenal',
+    inputMode: 'totals',
+    startDate: '2026-08-01',
+    manualHours,
+    compensatorio: 4,
+    compensatorioMode: 'ocasional',
+    novedades: { ausenciaNoRemunerada: 1, vacaciones: 2 },
+  });
+  // Ocasional replaces 1 + 0.90 = 1.90 factor per hour -> 4 * 10,000 * 1.90 = 76,000
+  assert.equal(Math.round(ocasional.valorHorasCompensatorio), 76000);
+
+  // CST Art. 192: vacaciones provision includes pagoDias + pagoVacaciones + recargo_nocturno
+  const cost = calculateBenefitsAndEmployerCost(habitual, { arlRiskClass: 1, exonerated: true });
+  const expectedVacBase = habitual.pagoDias + habitual.pagoVacaciones + habitual.pagoPorTipoHora.recargo_nocturno;
+  assert.equal(Math.round(cost.prestaciones.vacaciones), Math.round(expectedVacBase / 24));
+});
+
+test('totals mode detects proportional overtime caps and mid-period legal rule changes', () => {
+  const capChecks = [
+    { periodType: 'semanal', startDate: '2026-08-03', ok: 12, over: 12.5, limit: 12 },
+    { periodType: 'decadal', startDate: '2026-08-01', ok: 17, over: 17.5, limit: 17.1 },
+    { periodType: 'quincenal', startDate: '2026-08-01', ok: 25.5, over: 26, limit: 25.7 },
+    { periodType: 'mensual', startDate: '2026-08-01', ok: 51, over: 51.5, limit: 51.4 },
+  ];
+
+  for (const { periodType, startDate, ok, over, limit } of capChecks) {
+    const resOk = calculatePayroll({
+      salaryMonth: 2100000,
+      auxilioTransporteMonth: 0,
+      periodType,
+      inputMode: 'totals',
+      startDate,
+      manualHours: { extra_diurna: ok },
+    });
+    assert.equal(resOk.overtimePeriodExceeded, null);
+    assert.equal(resOk.hasOvertimeCapWarning, false);
+
+    const resOver = calculatePayroll({
+      salaryMonth: 2100000,
+      auxilioTransporteMonth: 0,
+      periodType,
+      inputMode: 'totals',
+      startDate,
+      manualHours: { extra_diurna: over },
+    });
+    assert.deepEqual(resOver.overtimePeriodExceeded, { hours: over, limit });
+    assert.equal(resOver.hasOvertimeCapWarning, true);
+  }
+
+  // July 2026 monthly crosses the 2026-07-15 divisor transition (220 -> 210)
+  const july2026 = calculatePayroll({
+    salaryMonth: 2200000,
+    auxilioTransporteMonth: 0,
+    periodType: 'mensual',
+    inputMode: 'totals',
+    startDate: '2026-07-01',
+    manualHours: { extra_diurna: 1 },
+  });
+  assert.equal(july2026.hasMidPeriodRuleChange, true);
+
+  // June 2026 monthly has no divisor/recargo change
+  const june2026 = calculatePayroll({
+    salaryMonth: 2200000,
+    auxilioTransporteMonth: 0,
+    periodType: 'mensual',
+    inputMode: 'totals',
+    startDate: '2026-06-01',
+    manualHours: { extra_diurna: 1 },
+  });
+  assert.equal(june2026.hasMidPeriodRuleChange, false);
+});
+
+test('URL serialization, localStorage persistence, and plain-text summary support totals mode cleanly', () => {
+  const days = buildDaysForPreset('2026-08-01', 'morning', {
+    periodType: 'mensual',
+    skipRestDays: true,
+    skipSaturdays: false,
+  });
+  const manualHours = {
+    recargo_nocturno: 3,
+    extra_diurna: 1.5,
+    extra_nocturna: 0,
+    dominical_diurna: 4.25,
+    extra_dominical_diurna: 0,
+    dominical_nocturna: 2,
+    extra_dominical_nocturna: 0.5,
+  };
+
+  // Totals mode URL uses compact m=totals and mh=... and omits daily-only params
+  const totalsQuery = serializeStateToParams({
+    periodType: 'mensual',
+    inputMode: 'totals',
+    manualHours,
+    salaryMonth: '2100000',
+    auxilioTransporte: '0',
+    startDate: '2026-08-01',
+    activePreset: 'morning',
+    skipRestDays: true,
+    skipSaturdays: false,
+    days,
+  });
+  assert.ok(totalsQuery.includes('m=totals'));
+  assert.ok(totalsQuery.includes('mh=3%3A1.5%3A0%3A4.25%3A0%3A2%3A0.5'));
+  assert.ok(!totalsQuery.includes('&p='));
+  assert.ok(!totalsQuery.includes('&sr='));
+  assert.ok(!totalsQuery.includes('&o='));
+
+  const parsedTotals = deserializeStateFromParams(`?${totalsQuery}`);
+  assert.equal(parsedTotals.inputMode, 'totals');
+  assert.equal(parsedTotals.periodType, 'mensual');
+  assert.deepEqual(parsedTotals.manualHours, manualHours);
+  assert.equal(parsedTotals.days.length, 31); // still hydrated for switching back to daily
+
+  // Daily mode URL does not emit m or mh
+  const dailyQuery = serializeStateToParams({
+    periodType: 'quincenal',
+    inputMode: 'daily',
+    manualHours,
+    salaryMonth: '2100000',
+    auxilioTransporte: '0',
+    startDate: '2026-08-01',
+    activePreset: 'morning',
+    skipRestDays: true,
+    skipSaturdays: false,
+    days: days.slice(0, 15),
+  });
+  assert.ok(!dailyQuery.includes('m='));
+  assert.ok(!dailyQuery.includes('mh='));
+  const parsedDaily = deserializeStateFromParams(`?${dailyQuery}`);
+  assert.equal(parsedDaily.inputMode, 'daily');
+  assert.deepEqual(parsedDaily.manualHours, EMPTY_MANUAL_HOURS);
+
+  // localStorage persistence round-trip and legacy backward compatibility
+  const store = new Map();
+  const mockStorage = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, v),
+  };
+
+  saveStateToStorage({
+    periodType: 'decadal',
+    inputMode: 'totals',
+    manualHours,
+    startDate: '2026-08-01',
+    days: days.slice(0, 10),
+  }, mockStorage);
+  const loaded = loadStateFromStorage(mockStorage);
+  assert.equal(loaded.inputMode, 'totals');
+  assert.deepEqual(loaded.manualHours, manualHours);
+
+  // Legacy payload without inputMode/manualHours defaults cleanly
+  store.set(STORAGE_KEY, JSON.stringify({
+    periodType: 'quincenal',
+    startDate: '2026-08-01',
+    days: days.slice(0, 15),
+  }));
+  const loadedLegacy = loadStateFromStorage(mockStorage);
+  assert.equal(loadedLegacy.inputMode, 'daily');
+  assert.deepEqual(loadedLegacy.manualHours, EMPTY_MANUAL_HOURS);
+
+  // Plain-text summary marks totals mode while keeping daily mode unchanged
+  const totalsPayroll = calculatePayroll({
+    salaryMonth: 2100000,
+    auxilioTransporteMonth: 0,
+    periodType: 'mensual',
+    inputMode: 'totals',
+    manualHours,
+    startDate: '2026-08-01',
+  });
+  const totalsSummary = buildPlainTextSummary(totalsPayroll, '2026-08-01', '2026-08-31');
+  assert.ok(totalsSummary.startsWith('Desprendible estimado · Mensual · Totales (2026-08-01 a 2026-08-31)'));
+  assert.ok(totalsSummary.includes('Hora extra diurna (1.5 h)'));
+  assert.ok(totalsSummary.includes('Dominical / festivo diurno (4.25 h)'));
+
+  const dailyPayroll = calculatePayroll({
+    salaryMonth: 2100000,
+    auxilioTransporteMonth: 0,
+    periodType: 'mensual',
+    days,
+  });
+  const dailySummary = buildPlainTextSummary(dailyPayroll, '2026-08-01', '2026-08-31');
+  assert.ok(dailySummary.startsWith('Desprendible estimado · Mensual (2026-08-01 a 2026-08-31)'));
+  assert.equal(MANUAL_HOUR_KEYS.length, 7);
+});
+
 
 

@@ -53,8 +53,9 @@ export function buildPlainTextSummary(payroll, startDate, endDate) {
   const diasPeriodo = payroll.diasPeriodo ?? payroll.diasQuincena;
   const diasBasico = payroll.diasBasicoOrdinario ?? diasPeriodo;
   const diasTransp = payroll.diasTransporte ?? diasPeriodo;
+  const modeSuffix = payroll.inputMode === 'totals' ? ' · Totales' : '';
   const lines = [
-    `Desprendible estimado · ${periodMeta.label} (${startDate} a ${endDate})`,
+    `Desprendible estimado · ${periodMeta.label}${modeSuffix} (${startDate} a ${endDate})`,
     `Divisor: ${payroll.horasMensuales} h/mes · Valor hora: ${formatCOP(payroll.salaryHour)}`,
     '',
     'DEVENGADO:',

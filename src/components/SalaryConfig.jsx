@@ -30,6 +30,7 @@ function QuickChip({ id, active, onClick, children }) {
 
 export default function SalaryConfig({
   periodType = 'quincenal',
+  inputMode = 'daily',
   salaryMonth,
   auxilioTransporte,
   startDate,
@@ -321,12 +322,23 @@ export default function SalaryConfig({
             </dd>
           </div>
           <div className="sm:border-l border-slate-200/80">
-            <dt className="text-[11px] font-medium text-slate-500">Jornada ordinaria</dt>
-            <dd className="text-sm font-semibold text-slate-800 tabular-nums">
-              {payroll.flexibleSchedule
-                ? `≤ 9 h/día (${payroll.horasSemanales} h/sem)`
-                : `${formatHours(payroll.ordinaryHoursPerDay)} h/día (${payroll.workWeekDays === 5 ? 'L–V' : 'L–S'})`}
-            </dd>
+            {inputMode === 'totals' ? (
+              <>
+                <dt className="text-[11px] font-medium text-slate-500">Valor hora ordinaria</dt>
+                <dd className="text-sm font-semibold text-slate-800 tabular-nums">
+                  {formatCOP(payroll.salaryHour)}
+                </dd>
+              </>
+            ) : (
+              <>
+                <dt className="text-[11px] font-medium text-slate-500">Jornada ordinaria</dt>
+                <dd className="text-sm font-semibold text-slate-800 tabular-nums">
+                  {payroll.flexibleSchedule
+                    ? `≤ 9 h/día (${payroll.horasSemanales} h/sem)`
+                    : `${formatHours(payroll.ordinaryHoursPerDay)} h/día (${payroll.workWeekDays === 5 ? 'L–V' : 'L–S'})`}
+                </dd>
+              </>
+            )}
           </div>
           <div className="sm:border-l border-slate-200/80">
             <dt className="text-[11px] font-medium text-slate-500">Inicio nocturno</dt>

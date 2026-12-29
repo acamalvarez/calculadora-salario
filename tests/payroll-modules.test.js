@@ -231,3 +231,46 @@ test('formatting helpers format signed COP, signed hours, and percentages', () =
   assert.equal(formatPercent(0.00522, 3), '0,522%');
   assert.equal(formatPercent(undefined), '0,0%');
 });
+
+test('totals mode helpers preserve free decimals, sanitize typing, and clamp invalid inputs', async () => {
+  const {
+    EMPTY_MANUAL_HOURS,
+    MANUAL_HOUR_KEYS,
+    normalizeInputMode,
+    parseManualHourValue,
+    sanitizeManualHourInput,
+    normalizeManualHours,
+    formatHours,
+  } = await import('../src/lib/payroll/shifts.js');
+
+  assert.equal(MANUAL_HOUR_KEYS.length, 7);
+  assert.equal(normalizeInputMode('totals'), 'totals');
+  assert.equal(normalizeInputMode('daily'), 'daily');
+  assert.equal(normalizeInputMode('unknown'), 'daily');
+
+  assert.equal(parseManualHourValue('1,5'), 1.5);
+  assert.equal(parseManualHourValue('2.25'), 2.25);
+  assert.equal(parseManualHourValue('0.759'), 0.76);
+  assert.equal(parseManualHourValue('-3'), 0);
+  assert.equal(parseManualHourValue('abc'), 0);
+  assert.equal(parseManualHourValue(''), 0);
+  assert.equal(parseManualHourValue(NaN), 0);
+
+  assert.equal(sanitizeManualHourInput('1,256'), '1,25');
+  assert.equal(sanitizeManualHourInput('2.3.4'), '2.34');
+  assert.equal(sanitizeManualHourInput('-5a.5'), '5.5');
+  assert.equal(sanitizeManualHourInput('1.'), '1.');
+  assert.equal(sanitizeManualHourInput(''), '');
+
+  assert.deepEqual(normalizeManualHours(null), EMPTY_MANUAL_HOURS);
+  assert.deepEqual(
+    normalizeManualHours({ extra_diurna: '1,25', dominical_nocturna: -4 }),
+    { ...EMPTY_MANUAL_HOURS, extra_diurna: 1.25 }
+  );
+
+  assert.equal(formatHours(0), '0');
+  assert.equal(formatHours(4), '4');
+  assert.equal(formatHours(2.5), '2.5');
+  assert.equal(formatHours(1.25), '1.25');
+  assert.equal(formatHours(7.5000001), '7.5');
+});

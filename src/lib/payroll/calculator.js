@@ -16,8 +16,9 @@ import {
   getRecargoDominical,
   is2027HealthReformActive,
 } from './legalRules.js';
-import { PERIOD_META, getDiasPeriodo, normalizePeriodType } from './periods.js';
+import { PERIOD_META, buildPeriodDates, getDiasPeriodo, normalizePeriodType } from './periods.js';
 import {
+  MANUAL_HOUR_KEYS,
   SLOT_HOURS,
   classifySlots,
   formatHours,
@@ -25,6 +26,8 @@ import {
   isOvertimeType,
   listWorkedSlots,
   normalizeHalfHour,
+  normalizeInputMode,
+  parseManualHourValue,
   roundToHalf,
 } from './shifts.js';
 
@@ -179,6 +182,72 @@ function accumulateWorkedHours(days, { workWeekDays, flexibleSchedule, mandatory
     sundayHoursCount,
     overtimeDailyExceeded,
     overtimeWeeklyExceeded,
+    overtimePeriodExceeded: null,
+  };
+}
+
+function accumulateManualHours(manualHours, referenceDate, safeSalary, diasPeriodo) {
+  const sumTotalTipoHora = createEmptyHoursMap();
+  const pagoPorTipoHora = {
+    recargo_nocturno: 0,
+    extra_diurna: 0,
+    extra_nocturna: 0,
+    dominical_diurna: 0,
+    extra_dominical_diurna: 0,
+    dominical_nocturna: 0,
+    extra_dominical_nocturna: 0,
+  };
+
+  const factors = getCostHours(referenceDate);
+  const hourRate = safeSalary / getHorasMensuales(referenceDate);
+  const recargoDominical = getRecargoDominical(referenceDate);
+
+  let pagoHoras = 0;
+  let sundayBaseRateWeightedSum = 0;
+  let sundayFullFactorWeightedSum = 0;
+  let sundayHoursCount = 0;
+
+  for (const key of MANUAL_HOUR_KEYS) {
+    const h = parseManualHourValue(manualHours?.[key]);
+    sumTotalTipoHora[key] = h;
+    const amount = hourRate * factors[key] * h;
+    pagoPorTipoHora[key] = amount;
+    pagoHoras += amount;
+
+    if (key === 'dominical_diurna' || key === 'dominical_nocturna') {
+      sundayBaseRateWeightedSum += hourRate * h;
+      sundayFullFactorWeightedSum += hourRate * (1 + recargoDominical) * h;
+      sundayHoursCount += h;
+    }
+  }
+
+  const totalOvertimeHours =
+    sumTotalTipoHora.extra_diurna +
+    sumTotalTipoHora.extra_nocturna +
+    sumTotalTipoHora.extra_dominical_diurna +
+    sumTotalTipoHora.extra_dominical_nocturna;
+
+  const periodLimit = diasPeriodo > 0 ? Math.round(((12 * diasPeriodo) / 7) * 10) / 10 : 12;
+  const overtimePeriodExceeded =
+    totalOvertimeHours > periodLimit + 1e-9
+      ? { hours: Math.round(totalOvertimeHours * 100) / 100, limit: periodLimit }
+      : null;
+
+  const totalHorasDominicales =
+    sumTotalTipoHora.dominical_diurna + sumTotalTipoHora.dominical_nocturna;
+
+  return {
+    sumTotalTipoHora,
+    pagoPorTipoHora,
+    dayBreakdowns: {},
+    pagoHoras,
+    totalHorasDominicales,
+    sundayBaseRateWeightedSum,
+    sundayFullFactorWeightedSum,
+    sundayHoursCount,
+    overtimeDailyExceeded: [],
+    overtimeWeeklyExceeded: [],
+    overtimePeriodExceeded,
   };
 }
 
@@ -295,8 +364,11 @@ function calculateEmployeeDeductions(baseSalarial, diasPeriodo, diasAusencia, sm
  * @param {Object} params
  * @param {number} params.salaryMonth
  * @param {number} params.auxilioTransporteMonth
- * @param {import('../types.js').DayEntry[]} params.days
+ * @param {import('../types.js').DayEntry[]} [params.days]
  * @param {import('../types.js').PeriodType} [params.periodType]
+ * @param {import('../types.js').InputMode} [params.inputMode]
+ * @param {Partial<import('../types.js').ManualHours> | null} [params.manualHours]
+ * @param {string | null} [params.startDate]
  * @param {number} [params.compensatorio]
  * @param {'habitual' | 'ocasional'} [params.compensatorioMode]
  * @param {number} [params.workWeekDays]
@@ -308,8 +380,11 @@ function calculateEmployeeDeductions(baseSalarial, diasPeriodo, diasAusencia, sm
 export function calculatePayroll({
   salaryMonth,
   auxilioTransporteMonth,
-  days,
+  days = [],
   periodType = 'quincenal',
+  inputMode = 'daily',
+  manualHours = null,
+  startDate = null,
   compensatorio = 0,
   compensatorioMode = 'habitual',
   workWeekDays = 6,
@@ -318,28 +393,28 @@ export function calculatePayroll({
   novedades = {},
 }) {
   const safePeriodType = normalizePeriodType(periodType);
+  const safeInputMode = normalizeInputMode(inputMode);
   const periodMeta = PERIOD_META[safePeriodType];
   const safeSalary = Number.isFinite(salaryMonth) && salaryMonth > 0 ? salaryMonth : 0;
   const safeAuxilio = Number.isFinite(auxilioTransporteMonth) && auxilioTransporteMonth > 0 ? auxilioTransporteMonth : 0;
   const safeWorkWeekDays = workWeekDays === 5 ? 5 : 6;
   const safeFlexible = safeWorkWeekDays === 5 && Boolean(flexibleSchedule);
   const safeRestDay = normalizeRestDayOfWeek(mandatoryRestDayOfWeek);
+  const safeDays = Array.isArray(days) ? days : [];
 
-  const hoursSummary = accumulateWorkedHours(
-    days,
-    {
-      workWeekDays: safeWorkWeekDays,
-      flexibleSchedule: safeFlexible,
-      mandatoryRestDayOfWeek: safeRestDay,
-    },
-    safeSalary
-  );
-
-  const referenceDate = days.length > 0 ? convertInputDate(days[0].date) : new Date();
+  const referenceDate =
+    safeDays.length > 0
+      ? convertInputDate(safeDays[0].date)
+      : startDate
+        ? convertInputDate(startDate)
+        : new Date();
   const legalValues = getLegalValuesForDate(referenceDate);
   const smmlv = legalValues.smmlv;
   const auxilioTransporteLegal = legalValues.auxilioTransporte;
-  const diasPeriodo = days.length > 0 ? getDiasPeriodo(referenceDate, safePeriodType) : 0;
+  const diasPeriodo =
+    safeInputMode === 'totals' || safeDays.length > 0
+      ? getDiasPeriodo(referenceDate, safePeriodType)
+      : 0;
   const diasQuincena = diasPeriodo;
   const horasMensuales = getHorasMensuales(referenceDate);
   const horasSemanales = getHorasSemanales(referenceDate);
@@ -347,6 +422,35 @@ export function calculatePayroll({
   const salaryDay = safeSalary / 30;
   const salaryHour = safeSalary / horasMensuales;
   const auxilioTransporteDia = safeAuxilio / 30;
+
+  let endDateObj = null;
+  if (safeDays.length > 0) {
+    endDateObj = convertInputDate(safeDays[safeDays.length - 1].date);
+  } else if (startDate) {
+    const periodDates = buildPeriodDates(startDate, safePeriodType);
+    if (periodDates.length > 0) {
+      endDateObj = periodDates[periodDates.length - 1];
+    }
+  }
+
+  const hasMidPeriodRuleChange =
+    safeInputMode === 'totals' &&
+    Boolean(endDateObj) &&
+    (getHorasMensuales(referenceDate) !== getHorasMensuales(endDateObj) ||
+      getRecargoDominical(referenceDate) !== getRecargoDominical(endDateObj));
+
+  const hoursSummary =
+    safeInputMode === 'totals'
+      ? accumulateManualHours(manualHours, referenceDate, safeSalary, diasPeriodo)
+      : accumulateWorkedHours(
+          safeDays,
+          {
+            workWeekDays: safeWorkWeekDays,
+            flexibleSchedule: safeFlexible,
+            mandatoryRestDayOfWeek: safeRestDay,
+          },
+          safeSalary
+        );
 
   const novResult = evaluateNovedades(novedades, diasPeriodo, salaryDay, safeSalary, smmlv, periodMeta);
   const pagoDiasTransporte = auxilioTransporteDia * novResult.diasTransporte;
@@ -373,6 +477,7 @@ export function calculatePayroll({
 
   return {
     periodType: safePeriodType,
+    inputMode: safeInputMode,
     sumTotalTipoHora: hoursSummary.sumTotalTipoHora,
     pagoPorTipoHora: hoursSummary.pagoPorTipoHora,
     dayBreakdowns: hoursSummary.dayBreakdowns,
@@ -423,9 +528,12 @@ export function calculatePayroll({
     compensatorioError: compResult.compensatorioError,
     overtimeDailyExceeded: hoursSummary.overtimeDailyExceeded,
     overtimeWeeklyExceeded: hoursSummary.overtimeWeeklyExceeded,
+    overtimePeriodExceeded: hoursSummary.overtimePeriodExceeded,
     hasOvertimeCapWarning:
       hoursSummary.overtimeDailyExceeded.length > 0 ||
-      hoursSummary.overtimeWeeklyExceeded.length > 0,
+      hoursSummary.overtimeWeeklyExceeded.length > 0 ||
+      Boolean(hoursSummary.overtimePeriodExceeded),
+    hasMidPeriodRuleChange,
     recargoDominicalPercent: Math.round(getRecargoDominical(referenceDate) * 100),
     nightStartHour: getNightStartHour(referenceDate),
   };
