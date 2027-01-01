@@ -27,16 +27,21 @@ import ShiftOptimizer from './components/optimizer/ShiftOptimizer.jsx';
 import PayrollFaqSection from './components/PayrollFaqSection.jsx';
 import HelpTip from './components/ui/HelpTip.jsx';
 import QuickStartBar from './components/guide/QuickStartBar.jsx';
-import UserGuideSection from './components/guide/UserGuideSection.jsx';
+import GuideDialog from './components/guide/GuideDialog.jsx';
 
 const APP_TABS = [
-  { id: 'calculator', label: 'Calculadora', icon: Calculator },
-  { id: 'optimizer', label: 'Optimizador de turnos', icon: SlidersHorizontal },
-  { id: 'guide', label: 'Cómo usar', icon: BookOpen },
+  { id: 'calculator', label: 'Calculadora', shortLabel: 'Calculadora', icon: Calculator },
+  {
+    id: 'optimizer',
+    label: 'Optimizador de turnos',
+    shortLabel: 'Optimizador',
+    icon: SlidersHorizontal,
+  },
 ];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('calculator');
+  const [guideDialog, setGuideDialog] = useState({ open: false, section: null, nonce: 0 });
   const [optimizerPresetRequest, setOptimizerPresetRequest] = useState(null);
   const presetNonceRef = useRef(0);
   const tabRefs = useRef([]);
@@ -68,30 +73,27 @@ export default function App() {
     }
   }
 
+  function handleCloseGuide() {
+    setGuideDialog((prev) => (prev.open ? { ...prev, open: false } : prev));
+  }
+
   function handleGoToTab(tabId) {
+    handleCloseGuide();
     setActiveTab(tabId);
     scrollToTop();
   }
 
   function openGuideSection(sectionId = null) {
-    setActiveTab('guide');
-    if (typeof window === 'undefined') return;
-    if (!sectionId) {
-      scrollToTop();
-      return;
-    }
-    window.requestAnimationFrame(() => {
-      const target = document.getElementById(sectionId);
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      } else {
-        scrollToTop();
-      }
-    });
+    setGuideDialog((prev) => ({
+      open: true,
+      section: sectionId,
+      nonce: prev.nonce + 1,
+    }));
   }
 
   function handleLoadGuideExample(example) {
     if (!example) return;
+    handleCloseGuide();
     if (example.targetTab === 'optimizer') {
       presetNonceRef.current += 1;
       setOptimizerPresetRequest({
@@ -128,13 +130,13 @@ export default function App() {
     <div className="min-h-screen flex flex-col">
       <header className="no-print bg-white border-b border-slate-200/80">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 sm:pt-6">
-          <div className="flex items-center justify-between gap-4 pb-4">
-            <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between gap-3 pb-4">
+            <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl bg-sky-700 text-white flex items-center justify-center shrink-0">
                 <Calculator className="w-5 h-5" aria-hidden="true" />
               </div>
-              <div>
-                <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+              <div className="min-w-0">
+                <h1 className="text-lg sm:text-2xl font-extrabold text-slate-900 tracking-tight truncate">
                   Calculadora de Salario
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-500">
@@ -142,13 +144,24 @@ export default function App() {
                 </p>
               </div>
             </div>
+
+            <button
+              type="button"
+              id="btn-header-guide"
+              onClick={() => openGuideSection()}
+              className="no-print shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 px-3 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-700 focus-visible:outline-offset-2"
+            >
+              <BookOpen className="w-4 h-4 text-sky-700 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Cómo usar</span>
+              <span className="sm:hidden">Guía</span>
+            </button>
           </div>
 
           <div
             role="tablist"
             aria-label="Vistas de la calculadora"
             onKeyDown={handleTabKeyDown}
-            className="flex flex-nowrap items-center gap-1 overflow-x-auto -mb-px"
+            className="flex items-center gap-1 -mb-px"
           >
             {APP_TABS.map((tab, index) => {
               const Icon = tab.icon;
@@ -165,14 +178,15 @@ export default function App() {
                   aria-selected={isSelected}
                   tabIndex={isSelected ? 0 : -1}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`app-tab shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer rounded-t-lg focus-visible:outline-2 focus-visible:outline-sky-700 focus-visible:outline-offset-[-2px] ${
+                  className={`app-tab shrink-0 inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer rounded-t-lg focus-visible:outline-2 focus-visible:outline-sky-700 focus-visible:outline-offset-[-2px] ${
                     isSelected
                       ? 'text-sky-800'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>{tab.label}</span>
+                  <span className="min-[400px]:hidden">{tab.shortLabel}</span>
+                  <span className="hidden min-[400px]:inline">{tab.label}</span>
                 </button>
               );
             })}
@@ -488,20 +502,6 @@ export default function App() {
           />
         </div>
 
-        <div
-          id="panel-guide"
-          role="tabpanel"
-          aria-labelledby="tab-guide"
-          hidden={activeTab !== 'guide'}
-          className="no-print"
-        >
-          <UserGuideSection
-            payroll={calc.payroll}
-            onLoadExample={handleLoadGuideExample}
-            onGoToTab={handleGoToTab}
-          />
-        </div>
-
         <PayrollFaqSection onOpenGuide={() => openGuideSection()} />
       </main>
 
@@ -551,6 +551,16 @@ export default function App() {
           </a>
         </div>
       </footer>
+
+      <GuideDialog
+        open={guideDialog.open}
+        initialSection={guideDialog.section}
+        requestNonce={guideDialog.nonce}
+        payroll={calc.payroll}
+        onClose={handleCloseGuide}
+        onLoadExample={handleLoadGuideExample}
+        onGoToTab={handleGoToTab}
+      />
     </div>
   );
 }
