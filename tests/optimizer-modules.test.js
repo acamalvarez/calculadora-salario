@@ -197,3 +197,19 @@ test('saveStateToStorage and loadStateFromStorage work with an injected storage 
   assert.doesNotThrow(() => saveStateToStorage(sampleState, throwingStorage));
   assert.equal(loadStateFromStorage(throwingStorage), null);
 });
+
+test('getBenchmarkMonthOptions deduplicates milestone yearMonth chips in Jan 2027 and Jul 2027', () => {
+  const janOptions = getBenchmarkMonthOptions(new Date(2027, 0, 1));
+  const janMonths = janOptions.map((item) => item.yearMonth);
+  assert.equal(new Set(janMonths).size, janMonths.length);
+  assert.deepEqual(janMonths, ['2027-01', '2027-07']);
+  assert.ok(janOptions[0].label.includes('2027-01'));
+  assert.ok(janOptions[0].label.includes('Reforma salud'));
+
+  const julOptions = getBenchmarkMonthOptions(new Date(2027, 6, 1));
+  const julMonths = julOptions.map((item) => item.yearMonth);
+  assert.equal(new Set(julMonths).size, julMonths.length);
+  assert.deepEqual(julMonths, ['2027-07', '2027-01']);
+  assert.ok(julOptions[0].label.includes('2027-07'));
+  assert.ok(julOptions[0].label.includes('Dominical 100%'));
+});

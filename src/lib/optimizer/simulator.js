@@ -262,18 +262,11 @@ export function getBenchmarkMonthOptions(today = new Date()) {
   const currentYm = normalizeYearMonth(null, today);
   const currentLegal = getLegalValuesForDate(today);
   const legal2027 = getLegalValuesForDate(2027);
-  return [
-    {
-      id: 'today',
-      label: `Mes actual (${currentYm})`,
-      yearMonth: currentYm,
-      year: currentLegal.year,
-      smmlv: currentLegal.smmlv,
-      auxilioTransporte: currentLegal.auxilioTransporte,
-    },
+  const milestones = [
     {
       id: 'jan_2027',
       label: 'Ene 2027 · Reforma salud',
+      shortTag: 'Reforma salud',
       yearMonth: '2027-01',
       year: 2027,
       smmlv: legal2027.smmlv,
@@ -282,10 +275,32 @@ export function getBenchmarkMonthOptions(today = new Date()) {
     {
       id: 'jul_2027',
       label: 'Jul 2027 · Dominical 100%',
+      shortTag: 'Dominical 100%',
       yearMonth: '2027-07',
       year: 2027,
       smmlv: legal2027.smmlv,
       auxilioTransporte: legal2027.auxilioTransporte,
     },
   ];
+
+  const matchingMilestone = milestones.find((m) => m.yearMonth === currentYm);
+  const todayOption = {
+    id: 'today',
+    label: matchingMilestone
+      ? `Mes actual (${currentYm}) · ${matchingMilestone.shortTag}`
+      : `Mes actual (${currentYm})`,
+    yearMonth: currentYm,
+    year: currentLegal.year,
+    smmlv: currentLegal.smmlv,
+    auxilioTransporte: currentLegal.auxilioTransporte,
+  };
+
+  const options = [todayOption];
+  const seen = new Set([currentYm]);
+  for (const { shortTag: _shortTag, ...milestone } of milestones) {
+    if (seen.has(milestone.yearMonth)) continue;
+    seen.add(milestone.yearMonth);
+    options.push(milestone);
+  }
+  return options;
 }

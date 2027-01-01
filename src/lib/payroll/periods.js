@@ -5,6 +5,7 @@ import {
   getIsoWeekKey,
   resolveSafeDate,
 } from './calendar.js';
+import { getLegalValuesForDate } from './legalRules.js';
 
 export const PERIOD_TYPES = ['semanal', 'decadal', 'quincenal', 'mensual'];
 
@@ -253,4 +254,13 @@ export function getAdjacentPeriodDate(startDateStr, direction = 1, periodType = 
 
 export function getAdjacentQuincenaDate(startDateStr, direction = 1) {
   return getAdjacentPeriodDate(startDateStr, direction, 'quincenal');
+}
+
+export function getPeriodEndDate(startDateStr, periodType = 'quincenal') {
+  const dates = buildPeriodDates(startDateStr, periodType);
+  return dates.length > 0 ? dates[dates.length - 1] : resolveSafeDate(startDateStr);
+}
+
+export function getLegalValuesForPeriod(startDateStr, periodType = 'quincenal') {
+  return getLegalValuesForDate(getPeriodEndDate(startDateStr, periodType));
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ARL_RISK_RATES,
   EMPTY_MANUAL_HOURS,
@@ -18,7 +18,7 @@ import {
   getDiasPeriodo,
   getHorasOrdinariasDia,
   getInitialPeriodDate,
-  getLegalValuesForDate,
+  getLegalValuesForPeriod,
   getNetWorkedHours,
   normalizeContractType,
   normalizeInputMode,
@@ -27,12 +27,14 @@ import {
   normalizeRestDayOfWeek,
   sanitizeManualHourInput,
   snapDateToPeriodStart,
+  syncLegalWagesForYearChange,
   toggleRestDays,
   toggleSaturdays,
 } from '../lib/payroll.js';
 import {
   deserializeStateFromParams,
   loadStateFromStorage,
+  reconcileStoredStateForDate,
   saveStateToStorage,
   serializeStateToParams,
 } from '../lib/storage.js';
@@ -65,52 +67,67 @@ function resolveInitialState() {
   if (typeof window !== 'undefined' && window.location.search) {
     const fromUrl = deserializeStateFromParams(window.location.search);
     if (fromUrl) {
-      return { ...fromUrl, ...normalizeEmployerSettings(fromUrl) };
+      return {
+        state: { ...fromUrl, ...normalizeEmployerSettings(fromUrl) },
+        shouldPersistOnMount: false,
+      };
     }
   }
 
   const fromStorage = loadStateFromStorage();
   if (fromStorage) {
-    return { ...fromStorage, ...normalizeEmployerSettings(fromStorage) };
+    const { state: reconciled, rolledOverFromYear } = reconcileStoredStateForDate(
+      fromStorage,
+      new Date()
+    );
+    return {
+      state: { ...reconciled, ...normalizeEmployerSettings(reconciled) },
+      shouldPersistOnMount: rolledOverFromYear !== null,
+    };
   }
 
   const initialPeriod = 'quincenal';
   const initialDate = getInitialPeriodDate(new Date(), initialPeriod);
-  const initialLegal = getLegalValuesForDate(convertInputDate(initialDate));
+  const initialLegal = getLegalValuesForPeriod(initialDate, initialPeriod);
   return {
-    periodType: initialPeriod,
-    inputMode: 'daily',
-    contractType: 'tiempo_completo',
-    dailySalary: String(Math.round(initialLegal.smmlv / 30)),
-    includeProportionalSundayRest: true,
-    hasSubsidizedOrBeneficiaryHealth: true,
-    monthlyWorkedDaysOverride: '',
-    manualWorkedDays: '',
-    manualHours: { ...EMPTY_MANUAL_HOURS },
-    salaryMonth: String(initialLegal.smmlv),
-    auxilioTransporte: String(initialLegal.auxilioTransporte),
-    startDate: initialDate,
-    skipRestDays: true,
-    skipSaturdays: false,
-    flexibleSchedule: false,
-    mandatoryRestDayOfWeek: 0,
-    activePreset: 'morning',
-    days: buildDaysForPreset(initialDate, 'morning', {
+    state: {
       periodType: initialPeriod,
+      inputMode: 'daily',
+      contractType: 'tiempo_completo',
+      dailySalary: String(Math.round(initialLegal.smmlv / 30)),
+      includeProportionalSundayRest: true,
+      hasSubsidizedOrBeneficiaryHealth: true,
+      monthlyWorkedDaysOverride: '',
+      manualWorkedDays: '',
+      partTimeDaysPerWeek: 1,
+      manualHours: { ...EMPTY_MANUAL_HOURS },
+      salaryMonth: String(initialLegal.smmlv),
+      auxilioTransporte: String(initialLegal.auxilioTransporte),
+      startDate: initialDate,
       skipRestDays: true,
       skipSaturdays: false,
+      flexibleSchedule: false,
       mandatoryRestDayOfWeek: 0,
-    }),
-    compensatorio: '0',
-    compensatorioMode: 'habitual',
-    novedades: { ...EMPTY_NOVEDADES },
-    arlRiskClass: 1,
-    exonerated: true,
+      activePreset: 'morning',
+      days: buildDaysForPreset(initialDate, 'morning', {
+        periodType: initialPeriod,
+        skipRestDays: true,
+        skipSaturdays: false,
+        mandatoryRestDayOfWeek: 0,
+      }),
+      compensatorio: '0',
+      compensatorioMode: 'habitual',
+      novedades: { ...EMPTY_NOVEDADES },
+      arlRiskClass: 1,
+      exonerated: true,
+    },
+    shouldPersistOnMount: false,
   };
 }
 
 export function usePayrollCalculator() {
-  const initial = useMemo(() => resolveInitialState(), []);
+  const initialBundle = useMemo(() => resolveInitialState(), []);
+  const initial = initialBundle.state;
 
   const [periodType, setPeriodType] = useState(normalizePeriodType(initial.periodType));
   const [inputMode, setInputMode] = useState(normalizeInputMode(initial.inputMode));
@@ -130,7 +147,13 @@ export function usePayrollCalculator() {
     initial.monthlyWorkedDaysOverride ?? ''
   );
   const [manualWorkedDays, setManualWorkedDays] = useState(initial.manualWorkedDays ?? '');
-  const [partTimeDaysPerWeek, setPartTimeDaysPerWeek] = useState(1);
+  const [partTimeDaysPerWeek, setPartTimeDaysPerWeek] = useState(() =>
+    initial.partTimeDaysPerWeek !== undefined && initial.partTimeDaysPerWeek !== null
+      ? initial.partTimeDaysPerWeek
+      : initial.contractType === 'por_dias'
+        ? null
+        : 1
+  );
   const [manualHours, setManualHours] = useState(() => toManualHourInputMap(initial.manualHours));
   const [salaryMonth, setSalaryMonth] = useState(initial.salaryMonth);
   const [auxilioTransporte, setAuxilioTransporte] = useState(initial.auxilioTransporte);
@@ -153,9 +176,12 @@ export function usePayrollCalculator() {
 
   const workWeekDays = skipSaturdays ? 5 : 6;
   const normalizedManualHours = useMemo(() => normalizeManualHours(manualHours), [manualHours]);
+  const initialSerializedRef = useRef(null);
+  const shouldPersistOnMountRef = useRef(initialBundle.shouldPersistOnMount);
+  const hasPersistedRef = useRef(false);
 
   useEffect(() => {
-    saveStateToStorage({
+    const payload = {
       periodType,
       inputMode,
       contractType,
@@ -164,6 +190,7 @@ export function usePayrollCalculator() {
       hasSubsidizedOrBeneficiaryHealth,
       monthlyWorkedDaysOverride,
       manualWorkedDays,
+      partTimeDaysPerWeek,
       manualHours: normalizedManualHours,
       salaryMonth,
       auxilioTransporte,
@@ -179,7 +206,21 @@ export function usePayrollCalculator() {
       novedades,
       arlRiskClass,
       exonerated,
-    });
+    };
+
+    if (!hasPersistedRef.current && !shouldPersistOnMountRef.current) {
+      const serialized = JSON.stringify(payload);
+      if (initialSerializedRef.current === null) {
+        initialSerializedRef.current = serialized;
+      }
+      if (serialized === initialSerializedRef.current) {
+        return;
+      }
+    }
+
+    hasPersistedRef.current = true;
+    shouldPersistOnMountRef.current = false;
+    saveStateToStorage(payload);
   }, [
     periodType,
     inputMode,
@@ -189,6 +230,7 @@ export function usePayrollCalculator() {
     hasSubsidizedOrBeneficiaryHealth,
     monthlyWorkedDaysOverride,
     manualWorkedDays,
+    partTimeDaysPerWeek,
     normalizedManualHours,
     salaryMonth,
     auxilioTransporte,
@@ -310,6 +352,22 @@ export function usePayrollCalculator() {
     const safePeriod = normalizePeriodType(nextPeriod);
     const safeRestDay = normalizeRestDayOfWeek(nextRestDay);
     const nextMaxDays = getDiasPeriodo(convertInputDate(nextDate), safePeriod);
+    const prevLegal = getLegalValuesForPeriod(startDate, periodType);
+    const nextLegal = getLegalValuesForPeriod(nextDate, safePeriod);
+    const syncedWages = syncLegalWagesForYearChange({
+      prevLegal,
+      nextLegal,
+      salaryMonth,
+      auxilioTransporte,
+      dailySalary,
+    });
+    if (syncedWages.changed) {
+      if (syncedWages.salaryMonth !== salaryMonth) setSalaryMonth(syncedWages.salaryMonth);
+      if (syncedWages.auxilioTransporte !== auxilioTransporte) {
+        setAuxilioTransporte(syncedWages.auxilioTransporte);
+      }
+      if (syncedWages.dailySalary !== dailySalary) setDailySalary(syncedWages.dailySalary);
+    }
     setPeriodType(safePeriod);
     setStartDate(nextDate);
 
@@ -588,6 +646,22 @@ export function usePayrollCalculator() {
 
   function handleApplyOptimizerScenario(scenarioB, targetYearMonth) {
     const targetStartDate = `${targetYearMonth}-01`;
+    const prevLegal = getLegalValuesForPeriod(startDate, periodType);
+    const nextLegal = getLegalValuesForPeriod(targetStartDate, 'mensual');
+    const syncedWages = syncLegalWagesForYearChange({
+      prevLegal,
+      nextLegal,
+      salaryMonth,
+      auxilioTransporte,
+      dailySalary,
+    });
+    if (syncedWages.changed) {
+      if (syncedWages.salaryMonth !== salaryMonth) setSalaryMonth(syncedWages.salaryMonth);
+      if (syncedWages.auxilioTransporte !== auxilioTransporte) {
+        setAuxilioTransporte(syncedWages.auxilioTransporte);
+      }
+      if (syncedWages.dailySalary !== dailySalary) setDailySalary(syncedWages.dailySalary);
+    }
     const applied = applyScenarioToPeriodDays(targetStartDate, 'mensual', scenarioB);
     setContractType('tiempo_completo');
     setMonthlyWorkedDaysOverride('');

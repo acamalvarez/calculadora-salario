@@ -16,12 +16,15 @@ export {
 
 export {
   LEGAL_VALUES_BY_YEAR,
+  LEGAL_VALUES_MIN_YEAR,
+  LEGAL_VALUES_MAX_YEAR,
   SMMLV_2026,
   AUXILIO_TRANSPORTE_2026,
   SMMLV_2027,
   AUXILIO_TRANSPORTE_2027,
   ARL_RISK_RATES,
   getLegalValuesForDate,
+  syncLegalWagesForYearChange,
   getHorasSemanales,
   getHorasMensuales,
   getHorasOrdinariasDia,
@@ -53,6 +56,8 @@ export {
   buildQuincenaDates,
   getAdjacentPeriodDate,
   getAdjacentQuincenaDate,
+  getPeriodEndDate,
+  getLegalValuesForPeriod,
 } from './payroll/periods.js';
 
 export {

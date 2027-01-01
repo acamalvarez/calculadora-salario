@@ -4,9 +4,8 @@ import {
   applyPartTimeDaysPerWeek,
   buildDaysForPreset,
   clearAllDays,
-  convertInputDate,
   getInitialPeriodDate,
-  getLegalValuesForDate,
+  getLegalValuesForPeriod,
   getNetWorkedHours,
 } from './payroll.js';
 
@@ -79,7 +78,7 @@ export function buildGuidedExampleState(exampleId, referenceDate = new Date()) {
 
   if (exampleId === 'office_quincenal') {
     const startDate = getInitialPeriodDate(referenceDate, 'quincenal');
-    const legal = getLegalValuesForDate(convertInputDate(startDate));
+    const legal = getLegalValuesForPeriod(startDate, 'quincenal');
     const days = buildDaysForPreset(startDate, 'office', {
       periodType: 'quincenal',
       skipRestDays: true,
@@ -118,7 +117,7 @@ export function buildGuidedExampleState(exampleId, referenceDate = new Date()) {
 
   if (exampleId === 'rotational_mensual') {
     const startDate = getInitialPeriodDate(referenceDate, 'mensual');
-    const legal = getLegalValuesForDate(convertInputDate(startDate));
+    const legal = getLegalValuesForPeriod(startDate, 'mensual');
     const days = buildDaysForPreset(startDate, 'rotational_2x2x2', {
       periodType: 'mensual',
       skipRestDays: false,
@@ -157,7 +156,7 @@ export function buildGuidedExampleState(exampleId, referenceDate = new Date()) {
 
   if (exampleId === 'totals_overtime') {
     const startDate = getInitialPeriodDate(referenceDate, 'quincenal');
-    const legal = getLegalValuesForDate(convertInputDate(startDate));
+    const legal = getLegalValuesForPeriod(startDate, 'quincenal');
     const salaryNum = 2500000;
     const auxilio = salaryNum <= 2 * legal.smmlv ? String(legal.auxilioTransporte) : '0';
     const days = buildDaysForPreset(startDate, 'morning', {
@@ -203,7 +202,7 @@ export function buildGuidedExampleState(exampleId, referenceDate = new Date()) {
 
   if (exampleId === 'domestic_part_time') {
     const startDate = getInitialPeriodDate(referenceDate, 'mensual');
-    const legal = getLegalValuesForDate(convertInputDate(startDate));
+    const legal = getLegalValuesForPeriod(startDate, 'mensual');
     const baseDays = clearAllDays(
       buildDaysForPreset(startDate, null, {
         periodType: 'mensual',

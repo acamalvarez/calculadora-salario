@@ -328,3 +328,123 @@ test('part-time legal helpers and weekday presets work across 2026 and 2027 SMML
   const threeDays = applyPartTimeDaysPerWeek(weekDays, 3);
   assert.equal(threeDays.filter((d) => d.worked).length, 3);
 });
+
+test('legal year bounds, period-end resolution, wage sync, and employer SMMLV fallback work accurately', async () => {
+  const {
+    LEGAL_VALUES_BY_YEAR,
+    LEGAL_VALUES_MIN_YEAR,
+    LEGAL_VALUES_MAX_YEAR,
+    SMMLV_2026,
+    AUXILIO_TRANSPORTE_2026,
+    SMMLV_2027,
+    AUXILIO_TRANSPORTE_2027,
+    getLegalValuesForDate,
+    syncLegalWagesForYearChange,
+  } = await import('../src/lib/payroll/legalRules.js');
+  const { getPeriodEndDate, getLegalValuesForPeriod } = await import('../src/lib/payroll/periods.js');
+  const { convertDate } = await import('../src/lib/payroll/calendar.js');
+
+  const years = Object.keys(LEGAL_VALUES_BY_YEAR).map(Number).sort((a, b) => a - b);
+  assert.equal(LEGAL_VALUES_MIN_YEAR, years[0]);
+  assert.equal(LEGAL_VALUES_MAX_YEAR, years[years.length - 1]);
+
+  // Cross-year week: 2026-12-28 (Mon) to 2027-01-03 (Sun) resolves legal values to 2027
+  assert.equal(convertDate(getPeriodEndDate('2026-12-28', 'semanal')), '2027-01-03');
+  const crossYearLegal = getLegalValuesForPeriod('2026-12-28', 'semanal');
+  assert.equal(crossYearLegal.year, 2027);
+  assert.equal(crossYearLegal.smmlv, SMMLV_2027);
+  assert.equal(crossYearLegal.auxilioTransporte, AUXILIO_TRANSPORTE_2027);
+
+  // Regular intra-year periods keep their year
+  assert.equal(convertDate(getPeriodEndDate('2026-12-16', 'quincenal')), '2026-12-31');
+  assert.equal(getLegalValuesForPeriod('2026-12-16', 'quincenal').year, 2026);
+  assert.equal(convertDate(getPeriodEndDate('2027-01-01', 'mensual')), '2027-01-31');
+  assert.equal(getLegalValuesForPeriod('2027-01-01', 'mensual').year, 2027);
+
+  const legal2026 = getLegalValuesForDate(2026);
+  const legal2027 = getLegalValuesForDate(2027);
+
+  // Exact 2026 minimums upgrade to 2027
+  assert.deepEqual(
+    syncLegalWagesForYearChange({
+      prevLegal: legal2026,
+      nextLegal: legal2027,
+      salaryMonth: String(SMMLV_2026),
+      auxilioTransporte: String(AUXILIO_TRANSPORTE_2026),
+      dailySalary: String(Math.round(SMMLV_2026 / 30)),
+    }),
+    {
+      salaryMonth: String(SMMLV_2027),
+      auxilioTransporte: String(AUXILIO_TRANSPORTE_2027),
+      dailySalary: String(Math.round(SMMLV_2027 / 30)),
+      changed: true,
+    }
+  );
+
+  // Stepping back from 2027 minimums downgrades to 2026
+  assert.deepEqual(
+    syncLegalWagesForYearChange({
+      prevLegal: legal2027,
+      nextLegal: legal2026,
+      salaryMonth: String(SMMLV_2027),
+      auxilioTransporte: String(AUXILIO_TRANSPORTE_2027),
+      dailySalary: String(Math.round(SMMLV_2027 / 30)),
+    }),
+    {
+      salaryMonth: String(SMMLV_2026),
+      auxilioTransporte: String(AUXILIO_TRANSPORTE_2026),
+      dailySalary: String(Math.round(SMMLV_2026 / 30)),
+      changed: true,
+    }
+  );
+
+  // Custom salary and $0 auxilio are left untouched
+  assert.deepEqual(
+    syncLegalWagesForYearChange({
+      prevLegal: legal2026,
+      nextLegal: legal2027,
+      salaryMonth: '3000000',
+      auxilioTransporte: '0',
+      dailySalary: '100000',
+    }),
+    {
+      salaryMonth: '3000000',
+      auxilioTransporte: '0',
+      dailySalary: '100000',
+      changed: false,
+    }
+  );
+
+  // fillEmpty fills blank salary/dailySalary while preserving $0 auxilio
+  assert.deepEqual(
+    syncLegalWagesForYearChange({
+      prevLegal: legal2026,
+      nextLegal: legal2027,
+      salaryMonth: '',
+      auxilioTransporte: '0',
+      dailySalary: '',
+      fillEmpty: true,
+    }),
+    {
+      salaryMonth: String(SMMLV_2027),
+      auxilioTransporte: '0',
+      dailySalary: String(Math.round(SMMLV_2027 / 30)),
+      changed: true,
+    }
+  );
+
+  // calculateBenefitsAndEmployerCost without payroll.smmlv falls back to current-year legal SMMLV
+  const currentSmmlv = getLegalValuesForDate().smmlv;
+  const fallbackCost = calculateBenefitsAndEmployerCost(
+    {
+      contractType: 'tiempo_completo',
+      ibc: 9.8 * currentSmmlv,
+      monthlyEquivalentIbc: 9.8 * currentSmmlv,
+      totalDevengado: 9.8 * currentSmmlv,
+      diasCotizados: 30,
+      is2027HealthReform: false,
+    },
+    { arlRiskClass: 1, exonerated: true }
+  );
+  assert.equal(fallbackCost.appliesExoneration, true);
+});

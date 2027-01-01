@@ -1,11 +1,16 @@
-import { normalizeRestDayOfWeek } from './payroll/calendar.js';
-import { normalizeContractType } from './payroll/legalRules.js';
-import { normalizePeriodType } from './payroll/periods.js';
+import { convertDate, normalizeRestDayOfWeek } from './payroll/calendar.js';
+import { normalizeContractType, syncLegalWagesForYearChange } from './payroll/legalRules.js';
+import {
+  getInitialPeriodDate,
+  getLegalValuesForPeriod,
+  normalizePeriodType,
+} from './payroll/periods.js';
 import {
   EMPTY_MANUAL_HOURS,
   EMPTY_NOVEDADES,
   MANUAL_HOUR_KEYS,
   PRESET_DEFAULTS,
+  applyPartTimeDaysPerWeek,
   buildDaysForPreset,
   clearAllDays,
   getNetWorkedHours,
@@ -237,11 +242,17 @@ function resolveStorage(storage) {
   return typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
 }
 
-export function saveStateToStorage(state, storage = null) {
+export function saveStateToStorage(state, storage = null, now = new Date()) {
   try {
     const target = resolveStorage(storage);
     if (!target || typeof target.setItem !== 'function') return;
-    target.setItem(STORAGE_KEY, JSON.stringify(state));
+    target.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        ...state,
+        savedAt: convertDate(now),
+      })
+    );
   } catch {
     // Ignore storage quota or private-mode errors
   }
@@ -258,6 +269,13 @@ export function loadStateFromStorage(storage = null) {
     if (!parsed.startDate || !/^\d{4}-\d{2}-\d{2}$/.test(parsed.startDate)) return null;
     return {
       ...parsed,
+      savedAt:
+        typeof parsed.savedAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.savedAt)
+          ? parsed.savedAt
+          : null,
+      partTimeDaysPerWeek: [1, 2, 3].includes(Number(parsed.partTimeDaysPerWeek))
+        ? Number(parsed.partTimeDaysPerWeek)
+        : null,
       periodType: normalizePeriodType(parsed.periodType),
       inputMode: normalizeInputMode(parsed.inputMode),
       contractType: normalizeContractType(parsed.contractType),
@@ -288,4 +306,102 @@ export function loadStateFromStorage(storage = null) {
   } catch {
     return null;
   }
+}
+
+export function reconcileStoredStateForDate(storedState, today = new Date()) {
+  if (!storedState) {
+    return { state: null, rolledOverFromYear: null };
+  }
+
+  const todayYear = today.getFullYear();
+  const periodType = normalizePeriodType(storedState.periodType);
+  const contractType = normalizeContractType(storedState.contractType);
+  const savedAtYear = storedState.savedAt ? Number(storedState.savedAt.slice(0, 4)) : null;
+  const storedLegal = getLegalValuesForPeriod(storedState.startDate, periodType);
+
+  const shouldRollOver =
+    storedLegal.requestedYear < todayYear &&
+    (savedAtYear === null || savedAtYear < todayYear);
+
+  if (!shouldRollOver) {
+    return { state: storedState, rolledOverFromYear: null };
+  }
+
+  const nextStartDate = getInitialPeriodDate(today, periodType);
+  const nextLegal = getLegalValuesForPeriod(nextStartDate, periodType);
+  const synced = syncLegalWagesForYearChange({
+    prevLegal: storedLegal,
+    nextLegal,
+    salaryMonth: storedState.salaryMonth,
+    auxilioTransporte: storedState.auxilioTransporte,
+    dailySalary: storedState.dailySalary,
+    fillEmpty: true,
+  });
+
+  const skipRestDays = storedState.skipRestDays !== false;
+  const skipSaturdays = Boolean(storedState.skipSaturdays);
+  const mandatoryRestDayOfWeek = normalizeRestDayOfWeek(storedState.mandatoryRestDayOfWeek ?? 0);
+  const hadWorkedDays =
+    Array.isArray(storedState.days) &&
+    storedState.days.some((d) => d.worked !== false && getNetWorkedHours(d) > 0);
+
+  let nextDays;
+  let partTimeUpdates = {};
+  let nextActivePreset = storedState.activePreset;
+
+  if (contractType === 'por_dias') {
+    const baseDays = buildDaysForPreset(nextStartDate, null, {
+      periodType,
+      skipRestDays,
+      skipSaturdays,
+      mandatoryRestDayOfWeek,
+    });
+    const shouldApplyPreset = Boolean(storedState.partTimeDaysPerWeek) || hadWorkedDays;
+    const resolvedDaysPerWeek = storedState.partTimeDaysPerWeek || (hadWorkedDays ? 1 : null);
+    nextDays = shouldApplyPreset
+      ? applyPartTimeDaysPerWeek(baseDays, storedState.partTimeDaysPerWeek || 1)
+      : clearAllDays(baseDays);
+    const workedCount = nextDays.filter((d) => d.worked !== false && getNetWorkedHours(d) > 0).length;
+    partTimeUpdates = {
+      partTimeDaysPerWeek: resolvedDaysPerWeek,
+      manualWorkedDays: String(workedCount),
+      monthlyWorkedDaysOverride: '',
+    };
+  } else {
+    nextActivePreset =
+      storedState.activePreset === null && hadWorkedDays
+        ? 'morning'
+        : storedState.activePreset === undefined
+          ? 'morning'
+          : storedState.activePreset;
+    nextDays = buildDaysForPreset(nextStartDate, nextActivePreset, {
+      periodType,
+      skipRestDays,
+      skipSaturdays,
+      mandatoryRestDayOfWeek,
+    });
+  }
+
+  return {
+    state: {
+      ...storedState,
+      periodType,
+      contractType,
+      startDate: nextStartDate,
+      activePreset: nextActivePreset,
+      skipRestDays,
+      skipSaturdays,
+      mandatoryRestDayOfWeek,
+      days: nextDays,
+      salaryMonth: synced.salaryMonth,
+      auxilioTransporte: synced.auxilioTransporte,
+      dailySalary: synced.dailySalary,
+      compensatorio: '0',
+      novedades: { ...EMPTY_NOVEDADES },
+      manualHours: { ...EMPTY_MANUAL_HOURS },
+      savedAt: convertDate(today),
+      ...partTimeUpdates,
+    },
+    rolledOverFromYear: storedLegal.requestedYear,
+  };
 }

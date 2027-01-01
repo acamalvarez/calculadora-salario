@@ -1,5 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import {
+  LEGAL_VALUES_MAX_YEAR,
+  LEGAL_VALUES_MIN_YEAR,
   PERIOD_META,
   PERIOD_TYPES,
   convertInputDate,
@@ -315,6 +317,25 @@ export default function SalaryConfig({
         </div>
       )}
 
+      {!isPartTime && payroll.belowMinMonthlyWage && (
+        <div
+          role="status"
+          id="monthly-salary-warning"
+          className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"
+        >
+          <p>
+            Aviso: El salario mensual ({formatCOP(Number(salaryMonth) || 0)}) está por debajo del SMMLV vigente ({formatCOP(payroll.smmlv)} en {payroll.legalValuesYear}).
+          </p>
+          <button
+            type="button"
+            onClick={onApplySmmlv}
+            className="shrink-0 font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200/80 border border-amber-300/80 rounded-md px-2.5 py-1 transition-colors cursor-pointer"
+          >
+            Usar SMMLV {payroll.legalValuesYear}
+          </button>
+        </div>
+      )}
+
       {payroll.exceedsTwoSmmlv && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
           <p>
@@ -562,9 +583,18 @@ export default function SalaryConfig({
           )}
         </div>
 
+        {payroll.crossesYearBoundary && (
+          <p
+            id="cross-year-boundary-note"
+            className="mt-3 text-xs text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2"
+          >
+            Este periodo cruza de año y se liquida con el SMMLV y topes legales vigentes al cierre ({payroll.legalValuesYear}).
+          </p>
+        )}
+
         {payroll.legalValuesClamped && (
           <p className="mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-            Nota: Para el año {payroll.requestedYear} no hay SMMLV oficial registrado en la tabla (2015–2027); se usa {payroll.legalValuesYear} como referencia para los topes legales.
+            Nota: Para el año {payroll.requestedYear} no hay SMMLV oficial registrado en la tabla ({LEGAL_VALUES_MIN_YEAR}–{LEGAL_VALUES_MAX_YEAR}); se usa {payroll.legalValuesYear} como referencia para los topes legales.
           </p>
         )}
 
