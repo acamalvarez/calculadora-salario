@@ -1,7 +1,19 @@
 import { useRef, useState } from 'react';
-import { Calculator, ArrowDown, SlidersHorizontal, Info, CalendarDays, Clock } from 'lucide-react';
+import {
+  Calculator,
+  ArrowDown,
+  SlidersHorizontal,
+  Info,
+  CalendarDays,
+  Clock,
+  BookOpen,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import { formatCOP } from './lib/payroll.js';
 import { getWeekdayRestOption } from './lib/optimizer.js';
+import { HELP_TIPS } from './lib/guideContent.js';
+import { GUIDED_EXAMPLES } from './lib/guideExamples.js';
 import { usePayrollCalculator } from './hooks/usePayrollCalculator.js';
 import SalaryConfig from './components/SalaryConfig.jsx';
 import ShiftPresets from './components/ShiftPresets.jsx';
@@ -13,14 +25,20 @@ import PayslipCard from './components/PayslipCard.jsx';
 import BenefitsAndCostCard from './components/BenefitsAndCostCard.jsx';
 import ShiftOptimizer from './components/optimizer/ShiftOptimizer.jsx';
 import PayrollFaqSection from './components/PayrollFaqSection.jsx';
+import HelpTip from './components/ui/HelpTip.jsx';
+import QuickStartBar from './components/guide/QuickStartBar.jsx';
+import UserGuideSection from './components/guide/UserGuideSection.jsx';
 
 const APP_TABS = [
   { id: 'calculator', label: 'Calculadora', icon: Calculator },
   { id: 'optimizer', label: 'Optimizador de turnos', icon: SlidersHorizontal },
+  { id: 'guide', label: 'Cómo usar', icon: BookOpen },
 ];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('calculator');
+  const [optimizerPresetRequest, setOptimizerPresetRequest] = useState(null);
+  const presetNonceRef = useRef(0);
   const tabRefs = useRef([]);
   const calc = usePayrollCalculator();
 
@@ -44,12 +62,57 @@ export default function App() {
     }
   }
 
-  function handleApplyOptimizerScenario(scenarioB, targetYearMonth) {
-    calc.handleApplyOptimizerScenario(scenarioB, targetYearMonth);
-    setActiveTab('calculator');
+  function scrollToTop() {
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+  }
+
+  function handleGoToTab(tabId) {
+    setActiveTab(tabId);
+    scrollToTop();
+  }
+
+  function openGuideSection(sectionId = null) {
+    setActiveTab('guide');
+    if (typeof window === 'undefined') return;
+    if (!sectionId) {
+      scrollToTop();
+      return;
+    }
+    window.requestAnimationFrame(() => {
+      const target = document.getElementById(sectionId);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        scrollToTop();
+      }
+    });
+  }
+
+  function handleLoadGuideExample(example) {
+    if (!example) return;
+    if (example.targetTab === 'optimizer') {
+      presetNonceRef.current += 1;
+      setOptimizerPresetRequest({
+        id: example.id,
+        patternA: example.patternA,
+        patternB: example.patternB,
+        nonce: presetNonceRef.current,
+      });
+      setActiveTab('optimizer');
+      scrollToTop();
+      return;
+    }
+    calc.handleLoadGuidedExample(example.id);
+    setActiveTab('calculator');
+    scrollToTop();
+  }
+
+  function handleApplyOptimizerScenario(scenarioB, targetYearMonth) {
+    calc.handleApplyOptimizerScenario(scenarioB, targetYearMonth);
+    setActiveTab('calculator');
+    scrollToTop();
   }
 
   function handleScrollToPayslip() {
@@ -128,6 +191,49 @@ export default function App() {
           aria-labelledby="tab-calculator"
           hidden={activeTab !== 'calculator'}
         >
+          {calc.activeExampleMeta && (
+            <div
+              id="example-loaded-banner"
+              role="status"
+              className="no-print mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-950"
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <Info className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
+                <span>
+                  Ejemplo cargado: <strong>{calc.activeExampleMeta.title}</strong>
+                </span>
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {calc.canUndoExample && (
+                  <button
+                    type="button"
+                    id="btn-undo-example"
+                    onClick={calc.handleUndoGuidedExample}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white hover:bg-emerald-100 px-2.5 py-1.5 font-semibold text-emerald-900 transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Deshacer y volver a mis datos</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  id="btn-dismiss-example-banner"
+                  aria-label="Cerrar aviso de ejemplo"
+                  onClick={calc.handleDismissExampleBanner}
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Entendido</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          <QuickStartBar
+            onOpenGuide={() => openGuideSection()}
+            onLoadQuickExample={() => handleLoadGuideExample(GUIDED_EXAMPLES[0])}
+          />
+
           {calc.inputMode === 'daily' && calc.mandatoryRestDayOfWeek !== 0 && (
             <div className="no-print mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs text-sky-900">
               <span className="inline-flex items-center gap-2">
@@ -175,7 +281,14 @@ export default function App() {
               />
 
               <fieldset className="border-0 p-0 m-0">
-                <legend className="sr-only">Modo de ingreso de horas</legend>
+                <div className="flex items-center gap-1.5 mb-1.5 px-1">
+                  <legend className="text-xs font-semibold uppercase tracking-wider text-slate-500 p-0">
+                    Modo de ingreso de horas
+                  </legend>
+                  <HelpTip label="Modo de ingreso de horas" title={HELP_TIPS.inputMode.title}>
+                    {HELP_TIPS.inputMode.body}
+                  </HelpTip>
+                </div>
                 <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-100 p-1.5 border border-slate-200/80">
                   {[
                     {
@@ -266,6 +379,7 @@ export default function App() {
                     }
                     overtimeDailyExceeded={calc.payroll.overtimeDailyExceeded}
                     overtimeWeeklyExceeded={calc.payroll.overtimeWeeklyExceeded}
+                    payroll={calc.payroll}
                   >
                     {calc.contractType !== 'por_dias' && (
                       <>
@@ -369,10 +483,26 @@ export default function App() {
             exonerated={calc.exonerated}
             onExoneratedChange={calc.setExonerated}
             onApplyScenarioB={handleApplyOptimizerScenario}
+            presetRequest={optimizerPresetRequest}
+            onOpenGuide={() => openGuideSection('guide-optimizer')}
           />
         </div>
 
-        <PayrollFaqSection />
+        <div
+          id="panel-guide"
+          role="tabpanel"
+          aria-labelledby="tab-guide"
+          hidden={activeTab !== 'guide'}
+          className="no-print"
+        >
+          <UserGuideSection
+            payroll={calc.payroll}
+            onLoadExample={handleLoadGuideExample}
+            onGoToTab={handleGoToTab}
+          />
+        </div>
+
+        <PayrollFaqSection onOpenGuide={() => openGuideSection()} />
       </main>
 
       {activeTab === 'calculator' && (

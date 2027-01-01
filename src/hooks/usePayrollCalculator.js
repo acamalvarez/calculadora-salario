@@ -37,6 +37,7 @@ import {
   serializeStateToParams,
 } from '../lib/storage.js';
 import { applyScenarioToPeriodDays } from '../lib/optimizer.js';
+import { buildGuidedExampleState } from '../lib/guideExamples.js';
 
 function normalizeEmployerSettings(state) {
   const rawRisk = state?.arlRiskClass;
@@ -147,6 +148,8 @@ export function usePayrollCalculator() {
   const [novedades, setNovedades] = useState(initial.novedades || { ...EMPTY_NOVEDADES });
   const [arlRiskClass, setArlRiskClass] = useState(initial.arlRiskClass);
   const [exonerated, setExonerated] = useState(initial.exonerated);
+  const [exampleUndoSnapshot, setExampleUndoSnapshot] = useState(null);
+  const [activeExampleMeta, setActiveExampleMeta] = useState(null);
 
   const workWeekDays = skipSaturdays ? 5 : 6;
   const normalizedManualHours = useMemo(() => normalizeManualHours(manualHours), [manualHours]);
@@ -614,6 +617,79 @@ export function usePayrollCalculator() {
     setCompensatorio('0');
   }
 
+  function applyCalculatorSnapshot(snapshot, { rawManualHours = false } = {}) {
+    setPeriodType(normalizePeriodType(snapshot.periodType));
+    setInputMode(normalizeInputMode(snapshot.inputMode));
+    setContractType(normalizeContractType(snapshot.contractType));
+    setDailySalary(snapshot.dailySalary ?? '');
+    setIncludeProportionalSundayRest(Boolean(snapshot.includeProportionalSundayRest));
+    setHasSubsidizedOrBeneficiaryHealth(Boolean(snapshot.hasSubsidizedOrBeneficiaryHealth));
+    setMonthlyWorkedDaysOverride(snapshot.monthlyWorkedDaysOverride ?? '');
+    setManualWorkedDays(snapshot.manualWorkedDays ?? '');
+    setPartTimeDaysPerWeek(snapshot.partTimeDaysPerWeek ?? null);
+    setManualHours(
+      rawManualHours ? { ...snapshot.manualHours } : toManualHourInputMap(snapshot.manualHours)
+    );
+    setSalaryMonth(snapshot.salaryMonth);
+    setAuxilioTransporte(snapshot.auxilioTransporte);
+    setStartDate(snapshot.startDate);
+    setSkipRestDays(Boolean(snapshot.skipRestDays));
+    setSkipSaturdays(Boolean(snapshot.skipSaturdays));
+    setFlexibleSchedule(Boolean(snapshot.flexibleSchedule));
+    setMandatoryRestDayOfWeek(normalizeRestDayOfWeek(snapshot.mandatoryRestDayOfWeek ?? 0));
+    setActivePreset(snapshot.activePreset ?? null);
+    setDays(snapshot.days.map((d) => ({ ...d })));
+    setCompensatorio(snapshot.compensatorio ?? '0');
+    setCompensatorioMode(snapshot.compensatorioMode === 'ocasional' ? 'ocasional' : 'habitual');
+    setNovedades({ ...EMPTY_NOVEDADES, ...(snapshot.novedades || {}) });
+  }
+
+  function handleLoadGuidedExample(exampleId) {
+    const built = buildGuidedExampleState(exampleId, new Date());
+    if (!built || built.targetTab !== 'calculator' || !built.state) return null;
+    if (!exampleUndoSnapshot) {
+      setExampleUndoSnapshot({
+        periodType,
+        inputMode,
+        contractType,
+        dailySalary,
+        includeProportionalSundayRest,
+        hasSubsidizedOrBeneficiaryHealth,
+        monthlyWorkedDaysOverride,
+        manualWorkedDays,
+        partTimeDaysPerWeek,
+        manualHours: { ...manualHours },
+        salaryMonth,
+        auxilioTransporte,
+        startDate,
+        skipRestDays,
+        skipSaturdays,
+        flexibleSchedule,
+        mandatoryRestDayOfWeek,
+        activePreset,
+        days: days.map((d) => ({ ...d })),
+        compensatorio,
+        compensatorioMode,
+        novedades: { ...novedades },
+      });
+    }
+    applyCalculatorSnapshot(built.state);
+    setActiveExampleMeta({ id: built.meta.id, title: built.meta.title });
+    return built;
+  }
+
+  function handleUndoGuidedExample() {
+    if (!exampleUndoSnapshot) return;
+    applyCalculatorSnapshot(exampleUndoSnapshot, { rawManualHours: true });
+    setExampleUndoSnapshot(null);
+    setActiveExampleMeta(null);
+  }
+
+  function handleDismissExampleBanner() {
+    setExampleUndoSnapshot(null);
+    setActiveExampleMeta(null);
+  }
+
   const endDate = days.length > 0 ? days[days.length - 1].date : startDate;
   const ordinaryHoursPerDay =
     contractType === 'por_dias'
@@ -647,6 +723,8 @@ export function usePayrollCalculator() {
     novedades,
     arlRiskClass,
     exonerated,
+    activeExampleMeta,
+    canUndoExample: Boolean(exampleUndoSnapshot),
     ordinaryHoursPerDay,
     payroll,
     employerSummary,
@@ -683,5 +761,8 @@ export function usePayrollCalculator() {
     handleGetShareUrl,
     handleApplyOptimizerScenario,
     handleResetRestDayToSunday,
+    handleLoadGuidedExample,
+    handleUndoGuidedExample,
+    handleDismissExampleBanner,
   };
 }

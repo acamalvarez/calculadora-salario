@@ -1,4 +1,6 @@
 import { PERIOD_META, formatHours, normalizePeriodType } from '../lib/payroll.js';
+import { HELP_TIPS } from '../lib/guideContent.js';
+import HelpTip from './ui/HelpTip.jsx';
 
 export default function CompensatorioSection({
   periodType = 'quincenal',
@@ -15,12 +17,17 @@ export default function CompensatorioSection({
     <div className="mt-5 pt-5 border-t border-slate-200/80 space-y-3">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <label
-            htmlFor="compensatorioValue"
-            className="block text-sm font-semibold text-slate-800"
-          >
-            Horas dominicales/festivas con día compensatorio
-          </label>
+          <div className="flex items-center gap-1.5">
+            <label
+              htmlFor="compensatorioValue"
+              className="block text-sm font-semibold text-slate-800"
+            >
+              Horas dominicales/festivas con día compensatorio
+            </label>
+            <HelpTip label="día compensatorio" title={HELP_TIPS.compensatorio.title}>
+              {HELP_TIPS.compensatorio.body}
+            </HelpTip>
+          </div>
           <p className="text-xs text-slate-500 mt-0.5">
             Registradas {periodMeta.inThisNoun}:{' '}
             <strong className="text-slate-700">{formatHours(totalHorasDominicales)} h</strong>.

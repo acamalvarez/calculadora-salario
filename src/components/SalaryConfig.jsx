@@ -11,6 +11,8 @@ import {
   normalizePeriodType,
 } from '../lib/payroll.js';
 import CurrencyInput from './ui/CurrencyInput.jsx';
+import HelpTip from './ui/HelpTip.jsx';
+import { HELP_TIPS } from '../lib/guideContent.js';
 
 const CONTRACT_OPTIONS = [
   {
@@ -122,9 +124,14 @@ export default function SalaryConfig({
 
       {onContractTypeChange && (
         <fieldset className="border-0 p-0 m-0 mb-4">
-          <legend className="text-sm font-medium text-slate-700 mb-1.5">
-            Modalidad de contratación
-          </legend>
+          <div className="flex items-center gap-1.5 mb-1.5">
+            <legend className="text-sm font-medium text-slate-700 p-0">
+              Modalidad de contratación
+            </legend>
+            <HelpTip label="Modalidad de contratación" title={HELP_TIPS.contractType.title}>
+              {HELP_TIPS.contractType.body}
+            </HelpTip>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1.5 border border-slate-200/80">
             {CONTRACT_OPTIONS.map((option) => {
               const isSelected = safeContractType === option.key;
@@ -561,7 +568,16 @@ export default function SalaryConfig({
           </p>
         )}
 
-        <dl className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-y-3 gap-x-2 rounded-xl bg-slate-50 border border-slate-200/70 p-3 text-center">
+        <div className="mt-4 mb-1.5 flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            Reglas legales vigentes
+          </span>
+          <HelpTip label="Reglas legales vigentes" title={HELP_TIPS.legalSummary.title}>
+            {HELP_TIPS.legalSummary.body}
+          </HelpTip>
+        </div>
+
+        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-y-3 gap-x-2 rounded-xl bg-slate-50 border border-slate-200/70 p-3 text-center">
           <div>
             <dt className="text-[11px] font-medium text-slate-500">Divisor legal</dt>
             <dd className="text-sm font-semibold text-slate-800 tabular-nums">

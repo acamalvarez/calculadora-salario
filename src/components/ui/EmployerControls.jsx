@@ -1,4 +1,6 @@
 import { ARL_RISK_RATES } from '../../lib/payroll.js';
+import { HELP_TIPS } from '../../lib/guideContent.js';
+import HelpTip from './HelpTip.jsx';
 
 export default function EmployerControls({
   exonerated,
@@ -21,16 +23,21 @@ export default function EmployerControls({
 
   return (
     <div className={className}>
-      <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer select-none">
-        <input
-          id={exonerationId}
-          type="checkbox"
-          checked={exonerated}
-          onChange={(e) => onExoneratedChange(e.target.checked)}
-          className="h-4 w-4 rounded border-slate-300 text-sky-700"
-        />
-        <span>{exonerationLabel}</span>
-      </label>
+      <div className="inline-flex items-center gap-1.5">
+        <label className="inline-flex items-center gap-2 text-slate-700 cursor-pointer select-none">
+          <input
+            id={exonerationId}
+            type="checkbox"
+            checked={exonerated}
+            onChange={(e) => onExoneratedChange(e.target.checked)}
+            className="h-4 w-4 rounded border-slate-300 text-sky-700"
+          />
+          <span>{exonerationLabel}</span>
+        </label>
+        <HelpTip label="Exoneración Art. 114-1 E.T." title={HELP_TIPS.exoneration.title}>
+          {HELP_TIPS.exoneration.body}
+        </HelpTip>
+      </div>
 
       <div className="flex items-center gap-1.5">
         <label htmlFor={arlId} className="text-slate-600 font-medium">

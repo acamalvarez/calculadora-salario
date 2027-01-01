@@ -11,7 +11,9 @@ import {
   buildPlainTextSummary,
   normalizePeriodType,
 } from '../lib/payroll.js';
+import { HELP_TIPS } from '../lib/guideContent.js';
 import { useClipboardFeedback } from '../hooks/useClipboardFeedback.js';
+import HelpTip from './ui/HelpTip.jsx';
 
 export default function PayslipCard({
   payroll,
@@ -270,9 +272,16 @@ export default function PayslipCard({
 
             <tr className="bg-slate-50/80">
               <th scope="colgroup" colSpan={3} className="text-left py-2 px-1 text-xs font-bold uppercase tracking-wider text-slate-600">
-                Deducciones (IBC {formatCOP(payroll.ibc)}
-                {payroll.ibcCapped ? ' · tope 25 SMMLV' : ''}
-                {isPartTime && !isMonthly ? ' · retención proporcional' : ''})
+                <span className="inline-flex items-center gap-1.5 flex-wrap">
+                  <span>
+                    Deducciones (IBC {formatCOP(payroll.ibc)}
+                    {payroll.ibcCapped ? ' · tope 25 SMMLV' : ''}
+                    {isPartTime && !isMonthly ? ' · retención proporcional' : ''})
+                  </span>
+                  <HelpTip label="Ingreso Base de Cotización (IBC)" title={HELP_TIPS.ibc.title}>
+                    {HELP_TIPS.ibc.body}
+                  </HelpTip>
+                </span>
               </th>
             </tr>
 

@@ -9,6 +9,8 @@ import {
   normalizePeriodType,
 } from '../lib/payroll.js';
 import EmployerControls from './ui/EmployerControls.jsx';
+import HelpTip from './ui/HelpTip.jsx';
+import { HELP_TIPS } from '../lib/guideContent.js';
 
 export default function BenefitsAndCostCard({
   payroll,
@@ -103,9 +105,17 @@ export default function BenefitsAndCostCard({
         )}
 
         <div>
-          <p className="font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-            Provisión prestaciones sociales ({periodMeta.provisionScope})
-          </p>
+          <div className="flex items-center gap-1.5 mb-1.5">
+            <p className="font-bold uppercase tracking-wider text-slate-500">
+              Provisión prestaciones sociales ({periodMeta.provisionScope})
+            </p>
+            <HelpTip
+              label="Provisión de prestaciones sociales"
+              title={HELP_TIPS.benefitsVsPayslip.title}
+            >
+              {HELP_TIPS.benefitsVsPayslip.body}
+            </HelpTip>
+          </div>
           <dl className="divide-y divide-slate-100 tabular-nums">
             <div className="flex justify-between py-1.5">
               <dt className="text-slate-600">Prima de servicios (8,33%)</dt>
