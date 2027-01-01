@@ -465,9 +465,24 @@ export function calculatePayroll({
       : startDate
         ? convertInputDate(startDate)
         : new Date();
-  const legalValues = getLegalValuesForDate(referenceDate);
+
+  let endDateObj = null;
+  if (safeDays.length > 0) {
+    endDateObj = convertInputDate(safeDays[safeDays.length - 1].date);
+  } else if (startDate) {
+    const periodDates = buildPeriodDates(startDate, safePeriodType);
+    if (periodDates.length > 0) {
+      endDateObj = periodDates[periodDates.length - 1];
+    }
+  }
+
+  const legalReferenceDate = endDateObj || referenceDate;
+  const crossesYearBoundary =
+    Boolean(endDateObj) && referenceDate.getFullYear() !== endDateObj.getFullYear();
+  const legalValues = getLegalValuesForDate(legalReferenceDate);
   const smmlv = legalValues.smmlv;
   const auxilioTransporteLegal = legalValues.auxilioTransporte;
+  const belowMinMonthlyWage = !isPartTime && safeSalary > 0 && safeSalary < smmlv - 1;
   const diasPeriodo =
     safeInputMode === 'totals' || safeDays.length > 0
       ? getDiasPeriodo(referenceDate, safePeriodType)
@@ -480,16 +495,6 @@ export function calculatePayroll({
     : getHorasOrdinariasDia(referenceDate, safeWorkWeekDays, safeFlexible);
   const auxilioTransporteDia = safeAuxilio / 30;
   const minDailyLegal = smmlv / 30;
-
-  let endDateObj = null;
-  if (safeDays.length > 0) {
-    endDateObj = convertInputDate(safeDays[safeDays.length - 1].date);
-  } else if (startDate) {
-    const periodDates = buildPeriodDates(startDate, safePeriodType);
-    if (periodDates.length > 0) {
-      endDateObj = periodDates[periodDates.length - 1];
-    }
-  }
 
   const hasMidPeriodRuleChange =
     safeInputMode === 'totals' &&
@@ -570,7 +575,7 @@ export function calculatePayroll({
         safeDailySalary * (safeIncludeSundayRest ? 7 / 6 : 1) * monthlyWorkedDays;
     }
 
-    const is2027HealthReform = is2027HealthReformActive(referenceDate);
+    const is2027HealthReform = is2027HealthReformActive(legalReferenceDate);
     let socialSecurityScheme = /** @type {import('../types.js').SocialSecurityScheme} */ ('none');
     let contributivoReason = null;
     let partTimeBracket = null;
@@ -614,7 +619,7 @@ export function calculatePayroll({
         monthlyArlIbc = monthlyIbc;
         ibcCapped = monthlySalaryEquivalent > 25 * smmlv;
         ibcFlooredToSmmlv = monthlySalaryEquivalent < smmlv;
-        saludRate = getEmployeeHealthRate(monthlyIbc, smmlv, referenceDate);
+        saludRate = getEmployeeHealthRate(monthlyIbc, smmlv, legalReferenceDate);
         fspRate = getFspRate(monthlyIbc, smmlv);
         monthlySalud = monthlyIbc * saludRate;
         monthlyPension = monthlyIbc * 0.04;
@@ -726,6 +731,8 @@ export function calculatePayroll({
       requestedYear: legalValues.requestedYear,
       legalValuesClamped: legalValues.isClamped,
       is2027HealthReform,
+      belowMinMonthlyWage: false,
+      crossesYearBoundary,
       exceedsTwoSmmlv: safeAuxilio > 0 && effectiveMonthlySalary > 2 * smmlv,
       overtimeDailyExceeded: hoursSummary.overtimeDailyExceeded,
       overtimeWeeklyExceeded: hoursSummary.overtimeWeeklyExceeded,
@@ -775,7 +782,7 @@ export function calculatePayroll({
     diasPeriodo,
     novResult.novedades.ausenciaNoRemunerada,
     smmlv,
-    referenceDate
+    legalReferenceDate
   );
   const salarioTotal = baseSalarial - deductions.totalDeducciones + pagoDiasTransporte;
 
@@ -846,6 +853,8 @@ export function calculatePayroll({
     requestedYear: legalValues.requestedYear,
     legalValuesClamped: legalValues.isClamped,
     is2027HealthReform: deductions.is2027HealthReform,
+    belowMinMonthlyWage,
+    crossesYearBoundary,
     exceedsTwoSmmlv: safeAuxilio > 0 && safeSalary > 2 * smmlv,
     compensatorioError: compResult.compensatorioError,
     overtimeDailyExceeded: hoursSummary.overtimeDailyExceeded,

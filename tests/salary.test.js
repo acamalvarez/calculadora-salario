@@ -56,6 +56,7 @@ import {
   deserializeStateFromParams,
   saveStateToStorage,
   loadStateFromStorage,
+  reconcileStoredStateForDate,
   STORAGE_KEY,
 } from '../src/lib/storage.js';
 
@@ -1681,4 +1682,247 @@ test('por_dias works in totals mode and round-trips URL and localStorage cleanly
   assert.equal(loadedLegacy.contractType, 'tiempo_completo');
   assert.equal(loadedLegacy.includeProportionalSundayRest, true);
   assert.equal(loadedLegacy.hasSubsidizedOrBeneficiaryHealth, true);
+});
+
+test('cross-year weekly period resolves settlement-year legal values and flags belowMinMonthlyWage', () => {
+  const days = buildInitialDays('2026-12-28', {
+    periodType: 'semanal',
+    skipSundaysAndHolidays: true,
+    startHour: 6,
+  });
+  assert.equal(days[0].date, '2026-12-28');
+  assert.equal(days[days.length - 1].date, '2027-01-03');
+
+  // Daily mode with 2026 SMMLV on cross-year week closing in 2027
+  const dailyRes = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2026,
+    days,
+    periodType: 'semanal',
+    startDate: '2026-12-28',
+  });
+  assert.equal(dailyRes.legalValuesYear, 2027);
+  assert.equal(dailyRes.smmlv, SMMLV_2027);
+  assert.equal(dailyRes.auxilioTransporteLegal, AUXILIO_TRANSPORTE_2027);
+  assert.equal(dailyRes.is2027HealthReform, true);
+  assert.equal(dailyRes.crossesYearBoundary, true);
+  assert.equal(dailyRes.belowMinMonthlyWage, true);
+
+  // At 2027 SMMLV, belowMinMonthlyWage clears
+  const dailyRes2027 = calculatePayroll({
+    salaryMonth: SMMLV_2027,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2027,
+    days,
+    periodType: 'semanal',
+    startDate: '2026-12-28',
+  });
+  assert.equal(dailyRes2027.belowMinMonthlyWage, false);
+
+  // Totals mode (empty days array) resolves period end date from startDate + periodType
+  const totalsRes = calculatePayroll({
+    salaryMonth: SMMLV_2027,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2027,
+    periodType: 'semanal',
+    inputMode: 'totals',
+    startDate: '2026-12-28',
+    manualHours: { ...EMPTY_MANUAL_HOURS, extra_diurna: 2 },
+  });
+  assert.equal(totalsRes.legalValuesYear, 2027);
+  assert.equal(totalsRes.smmlv, SMMLV_2027);
+  assert.equal(totalsRes.auxilioTransporteLegal, AUXILIO_TRANSPORTE_2027);
+  assert.equal(totalsRes.is2027HealthReform, true);
+  assert.equal(totalsRes.crossesYearBoundary, true);
+
+  // Intra-year period does not flag crossesYearBoundary
+  const janQuincena = buildInitialDays('2027-01-01', {
+    periodType: 'quincenal',
+    skipSundaysAndHolidays: true,
+  });
+  const qRes = calculatePayroll({
+    salaryMonth: SMMLV_2027,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2027,
+    days: janQuincena,
+    periodType: 'quincenal',
+    startDate: '2027-01-01',
+  });
+  assert.equal(qRes.crossesYearBoundary, false);
+  assert.equal(qRes.belowMinMonthlyWage, false);
+});
+
+test('saveStateToStorage stamps savedAt and reconcileStoredStateForDate handles Jan 1 year rollover safely', () => {
+  const jan1_2027 = new Date(2027, 0, 1);
+  const store = new Map();
+  const mockStorage = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, v),
+  };
+
+  // Explicit now parameter stamps savedAt
+  const baseDays2026 = buildDaysForPreset('2026-12-16', 'morning', {
+    periodType: 'quincenal',
+    skipRestDays: true,
+    skipSaturdays: false,
+  });
+  saveStateToStorage(
+    {
+      periodType: 'quincenal',
+      contractType: 'tiempo_completo',
+      salaryMonth: String(SMMLV_2026),
+      auxilioTransporte: String(AUXILIO_TRANSPORTE_2026),
+      dailySalary: String(Math.round(SMMLV_2026 / 30)),
+      startDate: '2026-12-16',
+      activePreset: 'morning',
+      skipRestDays: true,
+      skipSaturdays: false,
+      days: baseDays2026,
+    },
+    mockStorage,
+    new Date(2026, 11, 28)
+  );
+  const saved = loadStateFromStorage(mockStorage);
+  assert.equal(saved.savedAt, '2026-12-28');
+
+  // Legacy 2026 payload without savedAt rolls forward across all 4 period types
+  const expectedStartByPeriod = {
+    semanal: '2026-12-28',
+    decadal: '2027-01-01',
+    quincenal: '2027-01-01',
+    mensual: '2027-01-01',
+  };
+  for (const periodType of ['semanal', 'decadal', 'quincenal', 'mensual']) {
+    const legacyDays = buildDaysForPreset('2026-12-01', 'morning', {
+      periodType,
+      skipRestDays: true,
+      skipSaturdays: false,
+    });
+    store.set(
+      STORAGE_KEY,
+      JSON.stringify({
+        periodType,
+        contractType: 'tiempo_completo',
+        salaryMonth: String(SMMLV_2026),
+        auxilioTransporte: String(AUXILIO_TRANSPORTE_2026),
+        dailySalary: String(Math.round(SMMLV_2026 / 30)),
+        startDate: '2026-12-01',
+        activePreset: 'morning',
+        skipRestDays: true,
+        skipSaturdays: false,
+        novedades: { ausenciaNoRemunerada: 2, incapacidadEps: 0, incapacidadArl: 0, vacaciones: 0 },
+        compensatorio: '4',
+        manualHours: { ...EMPTY_MANUAL_HOURS, extra_diurna: 3 },
+        days: legacyDays,
+      })
+    );
+    const loaded = loadStateFromStorage(mockStorage);
+    assert.equal(loaded.savedAt, null);
+    const { state: rolled, rolledOverFromYear } = reconcileStoredStateForDate(loaded, jan1_2027);
+    assert.equal(rolledOverFromYear, 2026);
+    assert.equal(rolled.startDate, expectedStartByPeriod[periodType]);
+    assert.equal(rolled.salaryMonth, String(SMMLV_2027));
+    assert.equal(rolled.auxilioTransporte, String(AUXILIO_TRANSPORTE_2027));
+    assert.equal(rolled.dailySalary, String(Math.round(SMMLV_2027 / 30)));
+    assert.equal(rolled.savedAt, '2027-01-01');
+    assert.equal(rolled.compensatorio, '0');
+    assert.equal(rolled.novedades.ausenciaNoRemunerada, 0);
+    assert.equal(rolled.manualHours.extra_diurna, 0);
+
+    const payroll = calculatePayroll({
+      salaryMonth: Number(rolled.salaryMonth),
+      auxilioTransporteMonth: Number(rolled.auxilioTransporte),
+      days: rolled.days,
+      periodType,
+      startDate: rolled.startDate,
+    });
+    assert.equal(payroll.legalValuesYear, 2027);
+    assert.equal(payroll.smmlv, SMMLV_2027);
+    assert.equal(payroll.is2027HealthReform, true);
+  }
+
+  // Legacy por_dias payload rolls forward and updates daily minimum + worked day count
+  const ptDays2026 = applyPartTimeDaysPerWeek(
+    clearAllDays(
+      buildDaysForPreset('2026-12-01', null, {
+        periodType: 'mensual',
+        skipRestDays: true,
+        skipSaturdays: false,
+      })
+    ),
+    2
+  );
+  store.set(
+    STORAGE_KEY,
+    JSON.stringify({
+      periodType: 'mensual',
+      contractType: 'por_dias',
+      dailySalary: String(Math.round(SMMLV_2026 / 30)),
+      salaryMonth: String(SMMLV_2026),
+      auxilioTransporte: String(AUXILIO_TRANSPORTE_2026),
+      monthlyWorkedDaysOverride: '6',
+      manualWorkedDays: '8',
+      partTimeDaysPerWeek: 2,
+      startDate: '2026-12-01',
+      activePreset: null,
+      skipRestDays: true,
+      skipSaturdays: false,
+      days: ptDays2026,
+    })
+  );
+  const ptRolled = reconcileStoredStateForDate(loadStateFromStorage(mockStorage), jan1_2027);
+  assert.equal(ptRolled.rolledOverFromYear, 2026);
+  assert.equal(ptRolled.state.startDate, '2027-01-01');
+  assert.equal(ptRolled.state.dailySalary, String(Math.round(SMMLV_2027 / 30)));
+  assert.equal(ptRolled.state.auxilioTransporte, String(AUXILIO_TRANSPORTE_2027));
+  assert.equal(ptRolled.state.monthlyWorkedDaysOverride, '');
+  assert.equal(ptRolled.state.partTimeDaysPerWeek, 2);
+  assert.equal(
+    Number(ptRolled.state.manualWorkedDays),
+    ptRolled.state.days.filter((d) => d.worked && getNetWorkedHours(d) > 0).length
+  );
+
+  // Prior-year savedAt with custom salary rolls period forward, preserves custom salary, upgrades legal auxilio
+  const customRoll = reconcileStoredStateForDate(
+    {
+      ...saved,
+      salaryMonth: '3000000',
+      auxilioTransporte: String(AUXILIO_TRANSPORTE_2026),
+      dailySalary: '100000',
+    },
+    jan1_2027
+  );
+  assert.equal(customRoll.rolledOverFromYear, 2026);
+  assert.equal(customRoll.state.startDate, '2027-01-01');
+  assert.equal(customRoll.state.salaryMonth, '3000000');
+  assert.equal(customRoll.state.dailySalary, '100000');
+  assert.equal(customRoll.state.auxilioTransporte, String(AUXILIO_TRANSPORTE_2027));
+
+  // Same-year savedAt (2027-01-01) with intentional 2026 startDate does NOT roll over
+  const intentional2026 = {
+    ...saved,
+    savedAt: '2027-01-01',
+  };
+  const noRoll = reconcileStoredStateForDate(intentional2026, jan1_2027);
+  assert.equal(noRoll.rolledOverFromYear, null);
+  assert.strictEqual(noRoll.state, intentional2026);
+  assert.equal(noRoll.state.startDate, '2026-12-16');
+
+  // Shared URL deserialized 2026 state remains completely untouched
+  const urlQuery = serializeStateToParams({
+    periodType: 'quincenal',
+    contractType: 'tiempo_completo',
+    salaryMonth: String(SMMLV_2026),
+    auxilioTransporte: String(AUXILIO_TRANSPORTE_2026),
+    startDate: '2026-12-16',
+    activePreset: 'morning',
+    skipRestDays: true,
+    skipSaturdays: false,
+    flexibleSchedule: false,
+    mandatoryRestDayOfWeek: 0,
+    compensatorio: '0',
+    compensatorioMode: 'habitual',
+    days: baseDays2026,
+  });
+  const fromUrl = deserializeStateFromParams(`?${urlQuery}`);
+  assert.equal(fromUrl.startDate, '2026-12-16');
+  assert.equal(fromUrl.salaryMonth, String(SMMLV_2026));
+  assert.equal(fromUrl.auxilioTransporte, String(AUXILIO_TRANSPORTE_2026));
 });

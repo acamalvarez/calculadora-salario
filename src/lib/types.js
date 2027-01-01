@@ -158,6 +158,8 @@
  * @property {number} requestedYear
  * @property {boolean} legalValuesClamped
  * @property {boolean} is2027HealthReform
+ * @property {boolean} belowMinMonthlyWage
+ * @property {boolean} crossesYearBoundary
  * @property {boolean} exceedsTwoSmmlv
  * @property {Array<{ date: string, hours: number }>} overtimeDailyExceeded
  * @property {Array<{ weekStart: string, hours: number }>} overtimeWeeklyExceeded

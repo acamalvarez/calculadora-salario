@@ -1,4 +1,4 @@
-import { ARL_RISK_RATES, SMMLV_2026 } from './legalRules.js';
+import { ARL_RISK_RATES, getLegalValuesForDate } from './legalRules.js';
 
 const EMPLOYER_STANDARD_RATES = { salud: 0.085, sena: 0.02, icbf: 0.03 };
 const EMPLOYER_2027_MARGINAL_RATES = { salud: 0.15, sena: 0.03, icbf: 0.05 };
@@ -73,7 +73,7 @@ export function calculateBenefitsAndEmployerCost(
   const arlRate = ARL_RISK_RATES[safeRisk].rate;
   const ibc = Math.max(0, payroll.ibc || 0);
   const totalDevengado = Math.max(0, payroll.totalDevengado || 0);
-  const smmlv = payroll.smmlv || SMMLV_2026;
+  const smmlv = payroll.smmlv || getLegalValuesForDate().smmlv;
   const monthlyIbc = payroll.monthlyEquivalentIbc || 0;
   const is2027Reform = Boolean(payroll.is2027HealthReform);
 

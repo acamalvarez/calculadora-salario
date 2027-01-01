@@ -1,5 +1,9 @@
 import { useMemo, useState } from 'react';
-import { convertInputDate, getLegalValuesForDate } from '../../lib/payroll.js';
+import {
+  convertInputDate,
+  getLegalValuesForDate,
+  syncLegalWagesForYearChange,
+} from '../../lib/payroll.js';
 import {
   buildComparisonSummary,
   compareMonthlyScenarios,
@@ -156,6 +160,28 @@ export default function ShiftOptimizer({
     onAuxilioChange(String(monthLegal.auxilioTransporte));
   }
 
+  function handleYearMonthChange(nextRawYearMonth) {
+    const nextYm = normalizeYearMonth(nextRawYearMonth, yearMonth);
+    const prevLegal = getLegalValuesForDate(
+      convertInputDate(`${normalizeYearMonth(yearMonth)}-01`)
+    );
+    const nextLegal = getLegalValuesForDate(convertInputDate(`${nextYm}-01`));
+    const synced = syncLegalWagesForYearChange({
+      prevLegal,
+      nextLegal,
+      salaryMonth,
+      auxilioTransporte,
+      dailySalary: '',
+    });
+    setYearMonth(nextYm);
+    if (synced.changed) {
+      if (synced.salaryMonth !== salaryMonth) onSalaryChange(synced.salaryMonth);
+      if (synced.auxilioTransporte !== auxilioTransporte) {
+        onAuxilioChange(synced.auxilioTransporte);
+      }
+    }
+  }
+
   function handleCopyComparison() {
     copyComparison(buildComparisonSummary(simA, simB, comparison));
   }
@@ -170,7 +196,7 @@ export default function ShiftOptimizer({
         numericSalary={numericSalary}
         smmlvRatio={smmlvRatio}
         yearMonth={yearMonth}
-        onYearMonthChange={setYearMonth}
+        onYearMonthChange={handleYearMonthChange}
         headcount={headcount}
         numericHeadcount={numericHeadcount}
         onHeadcountChange={setHeadcount}

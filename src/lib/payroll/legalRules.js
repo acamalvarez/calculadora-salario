@@ -78,16 +78,83 @@ function resolveScheduleEntry(schedule, date) {
   return schedule.find((entry) => dateStr >= entry.from) || schedule[schedule.length - 1];
 }
 
+export const LEGAL_VALUES_YEARS = Object.keys(LEGAL_VALUES_BY_YEAR)
+  .map(Number)
+  .sort((a, b) => a - b);
+export const LEGAL_VALUES_MIN_YEAR = LEGAL_VALUES_YEARS[0];
+export const LEGAL_VALUES_MAX_YEAR = LEGAL_VALUES_YEARS[LEGAL_VALUES_YEARS.length - 1];
+
 export function getLegalValuesForDate(date = new Date()) {
   const year = date instanceof Date ? date.getFullYear() : Number(date);
-  const years = Object.keys(LEGAL_VALUES_BY_YEAR).map(Number).sort((a, b) => a - b);
-  const safeYear = Number.isFinite(year) ? year : years[years.length - 1];
-  const clampedYear = Math.min(Math.max(safeYear, years[0]), years[years.length - 1]);
+  const safeYear = Number.isFinite(year) ? year : LEGAL_VALUES_MAX_YEAR;
+  const clampedYear = Math.min(Math.max(safeYear, LEGAL_VALUES_MIN_YEAR), LEGAL_VALUES_MAX_YEAR);
   return {
     year: clampedYear,
     requestedYear: safeYear,
     isClamped: safeYear !== clampedYear,
     ...LEGAL_VALUES_BY_YEAR[clampedYear],
+  };
+}
+
+function isEmptyWageField(value) {
+  return value === '' || value === null || value === undefined;
+}
+
+export function syncLegalWagesForYearChange({
+  prevLegal,
+  nextLegal,
+  salaryMonth,
+  auxilioTransporte,
+  dailySalary,
+  fillEmpty = false,
+}) {
+  if (!prevLegal || !nextLegal || prevLegal.year === nextLegal.year) {
+    return { salaryMonth, auxilioTransporte, dailySalary, changed: false };
+  }
+
+  const prevMinDaily = Math.round(prevLegal.smmlv / 30);
+  const nextMinDaily = Math.round(nextLegal.smmlv / 30);
+
+  let nextSalaryMonth = salaryMonth;
+  let nextAuxilio = auxilioTransporte;
+  let nextDailySalary = dailySalary;
+  let changed = false;
+
+  if (
+    parseFloat(salaryMonth) === prevLegal.smmlv ||
+    (fillEmpty && isEmptyWageField(salaryMonth))
+  ) {
+    const candidate = String(nextLegal.smmlv);
+    if (nextSalaryMonth !== candidate) {
+      nextSalaryMonth = candidate;
+      changed = true;
+    }
+  }
+
+  if (parseFloat(auxilioTransporte) === prevLegal.auxilioTransporte) {
+    const candidate = String(nextLegal.auxilioTransporte);
+    if (nextAuxilio !== candidate) {
+      nextAuxilio = candidate;
+      changed = true;
+    }
+  }
+
+  if (
+    parseFloat(dailySalary) === prevMinDaily ||
+    (fillEmpty && isEmptyWageField(dailySalary))
+  ) {
+    const candidate = String(nextMinDaily);
+    if (nextDailySalary !== candidate) {
+      nextDailySalary = candidate;
+      changed = true;
+    }
+  }
+
+  return {
+    salaryMonth: nextSalaryMonth,
+    auxilioTransporte: nextAuxilio,
+    dailySalary: nextDailySalary,
+    changed,
   };
 }
 
