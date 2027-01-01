@@ -12,6 +12,37 @@
  */
 
 /**
+ * @typedef {'tiempo_completo' | 'por_dias'} ContractType
+ */
+
+/**
+ * @typedef {'standard' | 'cotizante51' | 'contributivo' | 'none'} SocialSecurityScheme
+ */
+
+/**
+ * @typedef {Object} PartTimeBracket
+ * @property {number} days
+ * @property {number} weeks
+ * @property {number} fraction
+ * @property {number} ibc
+ * @property {string} label
+ */
+
+/**
+ * @typedef {Object} MonthlyPilaBreakdown
+ * @property {number} ibc
+ * @property {number} arlIbc
+ * @property {number} salud
+ * @property {number} pension
+ * @property {number} fsp
+ * @property {number} totalDeducciones
+ * @property {number} saludRate
+ * @property {number} fspRate
+ * @property {boolean} ibcCapped
+ * @property {boolean} ibcFlooredToSmmlv
+ */
+
+/**
  * @typedef {Object} ManualHours
  * @property {number} recargo_nocturno
  * @property {number} extra_diurna
@@ -62,6 +93,24 @@
  * @typedef {Object} PayrollResult
  * @property {PeriodType} periodType
  * @property {InputMode} inputMode
+ * @property {ContractType} contractType
+ * @property {number} dailySalary
+ * @property {number} minDailyLegal
+ * @property {boolean} belowMinDailyWage
+ * @property {number} workedDaysInPeriod
+ * @property {number} ordinaryWorkedDaysInPeriod
+ * @property {boolean} includeProportionalSundayRest
+ * @property {number} pagoDescansoDominical
+ * @property {boolean} hasSubsidizedOrBeneficiaryHealth
+ * @property {number} monthlyWorkedDays
+ * @property {number} monthlyWorkedDaysProjected
+ * @property {boolean} monthlyWorkedDaysIsOverride
+ * @property {number} monthlySalaryEquivalent
+ * @property {SocialSecurityScheme} socialSecurityScheme
+ * @property {'earns_smmlv_or_more' | 'no_subsidized_health' | 'full_month_days' | null} contributivoReason
+ * @property {number} periodPilaRatio
+ * @property {PartTimeBracket | null} partTimeBracket
+ * @property {MonthlyPilaBreakdown | null} monthlyPila
  * @property {HoursByType} sumTotalTipoHora
  * @property {Record<string, number>} pagoPorTipoHora
  * @property {Record<string, { hoursByType: HoursByType, extraPay: number }>} dayBreakdowns

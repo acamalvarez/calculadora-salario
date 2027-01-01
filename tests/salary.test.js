@@ -44,6 +44,11 @@ import {
   parseManualHourValue,
   sanitizeManualHourInput,
   normalizeManualHours,
+  normalizeContractType,
+  getPartTimeWeeklyBracket,
+  getPeriodMonthlyFactor,
+  applyPartTimeDaysPerWeek,
+  clearAllDays,
 } from '../src/lib/payroll.js';
 import {
   buildDaysForPreset,
@@ -1279,5 +1284,401 @@ test('URL serialization, localStorage persistence, and plain-text summary suppor
   assert.equal(MANUAL_HOUR_KEYS.length, 7);
 });
 
+test('por_dias with 0 worked days evaluates devengado, PILA, and employer cost to $0', () => {
+  const days = clearAllDays(
+    buildDaysForPreset('2026-08-03', 'morning', {
+      periodType: 'semanal',
+      skipRestDays: true,
+      skipSaturdays: false,
+    })
+  );
+  const res = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2026,
+    days,
+    periodType: 'semanal',
+    contractType: 'por_dias',
+    dailySalary: 58364,
+  });
+  const cost = calculateBenefitsAndEmployerCost(res, { arlRiskClass: 1, exonerated: false });
 
+  assert.equal(res.contractType, 'por_dias');
+  assert.equal(res.workedDaysInPeriod, 0);
+  assert.equal(res.monthlyWorkedDays, 0);
+  assert.equal(res.socialSecurityScheme, 'none');
+  assert.equal(res.pagoDias, 0);
+  assert.equal(res.pagoDescansoDominical, 0);
+  assert.equal(res.pagoDiasTransporte, 0);
+  assert.equal(res.totalDevengado, 0);
+  assert.equal(res.totalDeducciones, 0);
+  assert.equal(res.salarioTotal, 0);
+  assert.equal(cost.aportesEmpleador.total, 0);
+  assert.equal(cost.pilaMensual, null);
+  assert.equal(cost.costoTotalEmpresa, 0);
+});
 
+test('por_dias 1 day/week (semanal) computes weekly pay, +1/6 rest, transport, and 1-week Cotizante 51 PILA', () => {
+  const dailySalary = Math.round(SMMLV_2026 / 30); // 58,364
+  const weekDays = applyPartTimeDaysPerWeek(
+    buildDaysForPreset('2026-08-03', 'morning', {
+      periodType: 'semanal',
+      skipRestDays: true,
+      skipSaturdays: false,
+    }),
+    1
+  );
+
+  const res = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2026,
+    days: weekDays,
+    periodType: 'semanal',
+    contractType: 'por_dias',
+    dailySalary,
+    includeProportionalSundayRest: true,
+    hasSubsidizedOrBeneficiaryHealth: true,
+  });
+  const cost = calculateBenefitsAndEmployerCost(res, { arlRiskClass: 1, exonerated: true });
+
+  assert.equal(res.workedDaysInPeriod, 1);
+  assert.equal(res.ordinaryWorkedDaysInPeriod, 1);
+  assert.equal(res.pagoHoras, 0); // 8h shift (08:00-17:00, 1h lunch) produces $0 phantom overtime post-July 2026
+  assert.equal(Math.round(res.pagoDias), 58364);
+  assert.equal(Math.round(res.pagoDescansoDominical), Math.round(58364 / 6)); // 9,727
+  assert.equal(Math.round(res.pagoDiasTransporte), Math.round(AUXILIO_TRANSPORTE_2026 / 30)); // 8,303
+
+  // Projected 1 * 4 = 4 days/month -> 1 week bracket (1/4 SMMLV = 437,726)
+  assert.equal(res.monthlyWorkedDays, 4);
+  assert.equal(res.monthlyWorkedDaysProjected, 4);
+  assert.equal(res.monthlyWorkedDaysIsOverride, false);
+  assert.equal(res.socialSecurityScheme, 'cotizante51');
+  assert.equal(res.partTimeBracket.weeks, 1);
+  assert.equal(Math.round(res.monthlyPila.ibc), 437726);
+  assert.equal(Math.round(res.monthlyPila.arlIbc), SMMLV_2026);
+  assert.equal(res.monthlyPila.salud, 0);
+  assert.equal(Math.round(res.monthlyPila.pension), 17509);
+  assert.equal(Math.round(cost.pilaMensual.empleador.pension), 52527);
+  assert.equal(Math.round(cost.pilaMensual.empleador.caja), 17509);
+  assert.equal(Math.round(cost.pilaMensual.empleador.arl), 9140); // full 1 SMMLV * 0.522%
+  assert.equal(cost.pilaMensual.empleador.salud, 0);
+  assert.equal(cost.pilaMensual.empleador.sena, 0);
+  assert.equal(cost.pilaMensual.empleador.icbf, 0);
+  assert.equal(Math.round(cost.pilaMensual.totalPila), 96685);
+
+  // Weekly proportional retention = 1/4 of monthly employee pension
+  assert.equal(res.periodPilaRatio, 0.25);
+  assert.equal(Math.round(res.pension), 4377);
+  assert.equal(res.salud, 0);
+  assert.equal(Math.round(cost.aportesEmpleador.arl), Math.round(9140 * 0.25));
+
+  // Summary mentions por días and monthly PILA
+  const summary = buildPlainTextSummary(res, '2026-08-03', '2026-08-09', cost);
+  assert.ok(summary.includes('Trabajo por días'));
+  assert.ok(summary.includes('Descanso dominical proporcional +1/6'));
+  assert.ok(summary.includes('PLANILLA PILA MENSUAL (Cotizante 51'));
+  assert.ok(summary.includes(formatCOP(96685)));
+});
+
+test('por_dias 2 days/week (semanal & mensual) matches UGPP 2026 2-week bracket figures', () => {
+  const dailySalary = Math.round(SMMLV_2026 / 30);
+
+  // Weekly: 2 days -> projected 8 days/month
+  const weekDays = applyPartTimeDaysPerWeek(
+    buildDaysForPreset('2026-08-03', 'morning', { periodType: 'semanal' }),
+    2
+  );
+  const weekRes = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2026,
+    days: weekDays,
+    periodType: 'semanal',
+    contractType: 'por_dias',
+    dailySalary,
+  });
+  const weekCost = calculateBenefitsAndEmployerCost(weekRes, { arlRiskClass: 1 });
+  assert.equal(weekRes.monthlyWorkedDays, 8);
+  assert.equal(weekRes.partTimeBracket.weeks, 2);
+  assert.equal(Math.round(weekRes.monthlyPila.ibc), 875453);
+  assert.equal(Math.round(weekRes.monthlyPila.pension), 35018);
+  assert.equal(Math.round(weekCost.pilaMensual.empleador.pension), 105054);
+  assert.equal(Math.round(weekCost.pilaMensual.empleador.caja), 35018);
+  assert.equal(Math.round(weekCost.pilaMensual.empleador.arl), 9140);
+  assert.equal(Math.round(weekCost.pilaMensual.totalPila), 184230);
+
+  // Monthly: exactly 8 worked days
+  const monthBase = buildDaysForPreset('2026-08-01', null, { periodType: 'mensual' });
+  const aug8Days = monthBase.map((d, idx) =>
+    [2, 4, 9, 11, 16, 18, 23, 25].includes(idx)
+      ? { ...d, worked: true, startHour: 8, endHour: 17, lunchHours: 1, numHours: 8 }
+      : { ...d, worked: false, numHours: 0 }
+  );
+  const monthRes = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2026,
+    days: aug8Days,
+    periodType: 'mensual',
+    contractType: 'por_dias',
+    dailySalary,
+  });
+  const monthCost = calculateBenefitsAndEmployerCost(monthRes, { arlRiskClass: 1 });
+  assert.equal(monthRes.workedDaysInPeriod, 8);
+  assert.equal(monthRes.monthlyWorkedDays, 8);
+  assert.equal(monthRes.periodPilaRatio, 1);
+  assert.equal(Math.round(monthRes.pension), 35018);
+  assert.equal(Math.round(monthCost.aportesEmpleador.total), 149212);
+  assert.equal(Math.round(monthCost.pilaMensual.totalPila), 184230);
+});
+
+test('por_dias supports monthlyWorkedDaysOverride, Sunday rest toggle, ordinary Saturdays, and surcharge-only Sundays', () => {
+  const dailySalary = 60000;
+  // Mon Aug 3 – Sun Aug 9, 2026
+  const weekBase = clearAllDays(buildDaysForPreset('2026-08-03', 'morning', { periodType: 'semanal' }));
+
+  // Override: 1 day checked in week, but 9 days/month -> jumps to 2-week bracket and prorates retention by 1/9
+  const oneDay = weekBase.map((d) =>
+    d.date === '2026-08-05' ? { ...d, worked: true, startHour: 8, endHour: 17, lunchHours: 1, numHours: 8 } : d
+  );
+  const overridden = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: 0,
+    days: oneDay,
+    periodType: 'semanal',
+    contractType: 'por_dias',
+    dailySalary,
+    includeProportionalSundayRest: false,
+    monthlyWorkedDaysOverride: '9',
+  });
+  const overriddenCost = calculateBenefitsAndEmployerCost(overridden, { arlRiskClass: 1 });
+  assert.equal(overridden.pagoDescansoDominical, 0);
+  assert.equal(overriddenCost.prestaciones.vacaciones, 60000 / 24);
+  assert.equal(overridden.monthlyWorkedDays, 9);
+  assert.equal(overridden.monthlyWorkedDaysIsOverride, true);
+  assert.equal(overridden.partTimeBracket.weeks, 2);
+  assert.ok(Math.abs(overridden.periodPilaRatio - 1 / 9) < 1e-9);
+  assert.equal(Math.round(overridden.pension), Math.round(overridden.monthlyPila.pension / 9));
+
+  // With proportional Sunday rest ON, baseVacaciones includes pagoDescansoDominical
+  const withRest = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: 0,
+    days: oneDay,
+    periodType: 'semanal',
+    contractType: 'por_dias',
+    dailySalary,
+    includeProportionalSundayRest: true,
+  });
+  const withRestCost = calculateBenefitsAndEmployerCost(withRest, { arlRiskClass: 1 });
+  assert.equal(withRest.pagoDescansoDominical, 10000);
+  assert.equal(withRestCost.prestaciones.vacaciones, 70000 / 24);
+
+  // Worked Saturday is ordinary (NOT forced overtime)
+  const satOnly = weekBase.map((d) =>
+    d.date === '2026-08-08' ? { ...d, worked: true, startHour: 8, endHour: 17, lunchHours: 1, numHours: 8 } : d
+  );
+  const satRes = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: 0,
+    days: satOnly,
+    periodType: 'semanal',
+    contractType: 'por_dias',
+    dailySalary,
+  });
+  assert.equal(satRes.sumTotalTipoHora.ordinaria, 8);
+  assert.equal(satRes.sumTotalTipoHora.extra_diurna, 0);
+  assert.equal(satRes.pagoHoras, 0);
+
+  // Worked Sunday adds ONLY the 0.90x surcharge (no double-counting 1.0x base)
+  const sunOnly = weekBase.map((d) =>
+    d.date === '2026-08-09' ? { ...d, worked: true, startHour: 8, endHour: 17, lunchHours: 1, numHours: 8 } : d
+  );
+  const sunRes = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: 0,
+    days: sunOnly,
+    periodType: 'semanal',
+    contractType: 'por_dias',
+    dailySalary,
+  });
+  assert.equal(sunRes.workedDaysInPeriod, 1);
+  assert.equal(sunRes.ordinaryWorkedDaysInPeriod, 0);
+  assert.equal(sunRes.pagoDescansoDominical, 0);
+  assert.equal(sunRes.sumTotalTipoHora.dominical_diurna, 8);
+  const expectedHourRate = (dailySalary * 30) / 210;
+  assert.equal(Math.round(sunRes.pagoPorTipoHora.dominical_diurna), Math.round(expectedHourRate * 0.9 * 8));
+});
+
+test('por_dias falls back to Régimen Contributivo with 1 SMMLV floor when earnings >= SMMLV, no subsidized health, or 30 days', () => {
+  const monthBase = clearAllDays(buildDaysForPreset('2026-08-01', null, { periodType: 'mensual' }));
+  const fourDays = monthBase.map((d, idx) =>
+    [4, 11, 18, 25].includes(idx)
+      ? { ...d, worked: true, startHour: 8, endHour: 17, lunchHours: 1, numHours: 8 }
+      : d
+  );
+
+  // Case A: high daily wage -> 4 days * 500,000 * 7/6 >= 1 SMMLV
+  const highDaily = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: 0,
+    days: fourDays,
+    periodType: 'mensual',
+    contractType: 'por_dias',
+    dailySalary: 500000,
+    hasSubsidizedOrBeneficiaryHealth: true,
+  });
+  assert.equal(highDaily.socialSecurityScheme, 'contributivo');
+  assert.equal(highDaily.contributivoReason, 'earns_smmlv_or_more');
+  assert.equal(highDaily.saludRate, 0.04);
+  assert.ok(highDaily.salud > 0);
+  assert.equal(highDaily.monthlyPila.ibcFlooredToSmmlv, false);
+
+  // Case B: low earnings but NOT subsidized/beneficiary -> Contributivo floored to 1 SMMLV
+  const noSubsidized = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: 0,
+    days: fourDays,
+    periodType: 'mensual',
+    contractType: 'por_dias',
+    dailySalary: 60000,
+    hasSubsidizedOrBeneficiaryHealth: false,
+  });
+  assert.equal(noSubsidized.socialSecurityScheme, 'contributivo');
+  assert.equal(noSubsidized.contributivoReason, 'no_subsidized_health');
+  assert.equal(noSubsidized.monthlyPila.ibc, SMMLV_2026);
+  assert.equal(noSubsidized.monthlyPila.ibcFlooredToSmmlv, true);
+  assert.equal(Math.round(noSubsidized.salud), Math.round(SMMLV_2026 * 0.04));
+
+  // Case C: 30 worked days -> full month Contributivo
+  const thirtyDays = monthBase.slice(0, 30).map((d) => ({
+    ...d,
+    worked: true,
+    startHour: 8,
+    endHour: 17,
+    lunchHours: 1,
+    numHours: 8,
+  }));
+  const fullDays = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: 0,
+    days: thirtyDays,
+    periodType: 'mensual',
+    contractType: 'por_dias',
+    dailySalary: 40000,
+    includeProportionalSundayRest: false,
+    hasSubsidizedOrBeneficiaryHealth: true,
+  });
+  assert.equal(fullDays.socialSecurityScheme, 'contributivo');
+  assert.equal(fullDays.contributivoReason, 'full_month_days');
+  assert.equal(fullDays.monthlyPila.ibc, SMMLV_2026);
+});
+
+test('por_dias works in totals mode and round-trips URL and localStorage cleanly without affecting legacy URLs', () => {
+  const dailySalary = Math.round(SMMLV_2026 / 30);
+  const res = calculatePayroll({
+    salaryMonth: SMMLV_2026,
+    auxilioTransporteMonth: AUXILIO_TRANSPORTE_2026,
+    periodType: 'mensual',
+    inputMode: 'totals',
+    contractType: 'por_dias',
+    dailySalary,
+    manualWorkedDays: 8,
+    manualHours: { dominical_diurna: 4 },
+    startDate: '2026-08-01',
+  });
+  assert.equal(res.workedDaysInPeriod, 8);
+  assert.equal(res.socialSecurityScheme, 'cotizante51');
+  assert.equal(res.partTimeBracket.weeks, 2);
+  // Surcharge-only 0.90x in por_dias totals mode
+  const expectedHourRate = (dailySalary * 30) / 210;
+  assert.equal(Math.round(res.pagoPorTipoHora.dominical_diurna), Math.round(expectedHourRate * 0.9 * 4));
+
+  // URL round-trip for por_dias daily mode
+  const weekDays = applyPartTimeDaysPerWeek(
+    buildDaysForPreset('2026-08-03', null, { periodType: 'semanal' }),
+    2
+  );
+  const ptQuery = serializeStateToParams({
+    periodType: 'semanal',
+    inputMode: 'daily',
+    contractType: 'por_dias',
+    dailySalary: '60000',
+    includeProportionalSundayRest: false,
+    hasSubsidizedOrBeneficiaryHealth: false,
+    monthlyWorkedDaysOverride: '10',
+    auxilioTransporte: '249095',
+    startDate: '2026-08-03',
+    activePreset: null,
+    skipRestDays: true,
+    skipSaturdays: false,
+    days: weekDays,
+  });
+  assert.ok(ptQuery.includes('ct=por_dias'));
+  assert.ok(ptQuery.includes('ds=60000'));
+  assert.ok(ptQuery.includes('srp=0'));
+  assert.ok(ptQuery.includes('hs=0'));
+  assert.ok(ptQuery.includes('md=10'));
+
+  const restored = deserializeStateFromParams(`?${ptQuery}`);
+  assert.equal(restored.contractType, 'por_dias');
+  assert.equal(restored.dailySalary, '60000');
+  assert.equal(restored.includeProportionalSundayRest, false);
+  assert.equal(restored.hasSubsidizedOrBeneficiaryHealth, false);
+  assert.equal(restored.monthlyWorkedDaysOverride, '10');
+  assert.equal(restored.days.filter((d) => d.worked).length, 2);
+
+  // Legacy full-time URL omits ct and restores tiempo_completo
+  const ftDays = buildDaysForPreset('2026-08-01', 'morning', { periodType: 'quincenal' });
+  const ftQuery = serializeStateToParams({
+    periodType: 'quincenal',
+    inputMode: 'daily',
+    contractType: 'tiempo_completo',
+    salaryMonth: String(SMMLV_2026),
+    auxilioTransporte: String(AUXILIO_TRANSPORTE_2026),
+    startDate: '2026-08-01',
+    activePreset: 'morning',
+    skipRestDays: true,
+    skipSaturdays: false,
+    days: ftDays,
+  });
+  assert.ok(!ftQuery.includes('ct='));
+  assert.ok(!ftQuery.includes('ds='));
+  assert.equal(deserializeStateFromParams(`?${ftQuery}`).contractType, 'tiempo_completo');
+  assert.equal(normalizeContractType(undefined), 'tiempo_completo');
+
+  // localStorage round-trip and legacy default
+  const store = new Map();
+  const mockStorage = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, v),
+  };
+  saveStateToStorage(
+    {
+      periodType: 'semanal',
+      inputMode: 'totals',
+      contractType: 'por_dias',
+      dailySalary: '60000',
+      includeProportionalSundayRest: false,
+      hasSubsidizedOrBeneficiaryHealth: true,
+      monthlyWorkedDaysOverride: '8',
+      manualWorkedDays: '2',
+      startDate: '2026-08-03',
+      days: weekDays,
+    },
+    mockStorage
+  );
+  const loadedPt = loadStateFromStorage(mockStorage);
+  assert.equal(loadedPt.contractType, 'por_dias');
+  assert.equal(loadedPt.dailySalary, '60000');
+  assert.equal(loadedPt.includeProportionalSundayRest, false);
+  assert.equal(loadedPt.hasSubsidizedOrBeneficiaryHealth, true);
+  assert.equal(loadedPt.monthlyWorkedDaysOverride, '8');
+  assert.equal(loadedPt.manualWorkedDays, '2');
+
+  store.set(
+    STORAGE_KEY,
+    JSON.stringify({ periodType: 'quincenal', startDate: '2026-08-01', days: ftDays })
+  );
+  const loadedLegacy = loadStateFromStorage(mockStorage);
+  assert.equal(loadedLegacy.contractType, 'tiempo_completo');
+  assert.equal(loadedLegacy.includeProportionalSundayRest, true);
+  assert.equal(loadedLegacy.hasSubsidizedOrBeneficiaryHealth, true);
+});

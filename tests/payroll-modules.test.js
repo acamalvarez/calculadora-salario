@@ -274,3 +274,57 @@ test('totals mode helpers preserve free decimals, sanitize typing, and clamp inv
   assert.equal(formatHours(1.25), '1.25');
   assert.equal(formatHours(7.5000001), '7.5');
 });
+
+test('part-time legal helpers and weekday presets work across 2026 and 2027 SMMLV', async () => {
+  const {
+    CONTRACT_TYPES,
+    SMMLV_2027,
+    normalizeContractType,
+    getPartTimeWeeklyBracket,
+    getPeriodMonthlyFactor,
+  } = await import('../src/lib/payroll/legalRules.js');
+  const { applyPartTimeDaysPerWeek } = await import('../src/lib/payroll/shifts.js');
+
+  assert.deepEqual(CONTRACT_TYPES, ['tiempo_completo', 'por_dias']);
+  assert.equal(normalizeContractType('por_dias'), 'por_dias');
+  assert.equal(normalizeContractType('tiempo_completo'), 'tiempo_completo');
+  assert.equal(normalizeContractType('other'), 'tiempo_completo');
+
+  assert.equal(getPeriodMonthlyFactor('semanal'), 4);
+  assert.equal(getPeriodMonthlyFactor('decadal'), 3);
+  assert.equal(getPeriodMonthlyFactor('quincenal'), 2);
+  assert.equal(getPeriodMonthlyFactor('mensual'), 1);
+
+  assert.equal(getPartTimeWeeklyBracket(0, SMMLV_2026).weeks, 0);
+  assert.equal(getPartTimeWeeklyBracket(0, SMMLV_2026).ibc, 0);
+  assert.equal(getPartTimeWeeklyBracket(1, SMMLV_2026).weeks, 1);
+  assert.equal(Math.round(getPartTimeWeeklyBracket(4, SMMLV_2026).ibc), Math.round(SMMLV_2026 / 4));
+  assert.equal(getPartTimeWeeklyBracket(7, SMMLV_2026).weeks, 1);
+  assert.equal(getPartTimeWeeklyBracket(8, SMMLV_2026).weeks, 2);
+  assert.equal(Math.round(getPartTimeWeeklyBracket(14, SMMLV_2026).ibc), Math.round(SMMLV_2026 / 2));
+  assert.equal(getPartTimeWeeklyBracket(15, SMMLV_2026).weeks, 3);
+  assert.equal(Math.round(getPartTimeWeeklyBracket(21, SMMLV_2026).ibc), Math.round((SMMLV_2026 * 3) / 4));
+  assert.equal(getPartTimeWeeklyBracket(22, SMMLV_2026).weeks, 4);
+  assert.equal(getPartTimeWeeklyBracket(29, SMMLV_2027).ibc, SMMLV_2027);
+
+  // Mon Aug 3 – Sun Aug 9, 2026 (Fri Aug 7 is Batalla de Boyacá holiday)
+  const weekDays = buildDaysForPreset('2026-08-03', 'morning', {
+    periodType: 'semanal',
+    skipRestDays: true,
+    skipSaturdays: false,
+  });
+  const oneDay = applyPartTimeDaysPerWeek(weekDays, 1);
+  assert.equal(oneDay.filter((d) => d.worked).length, 1);
+  assert.equal(oneDay.find((d) => d.worked).dayOfWeek, 3); // Wed
+  assert.equal(oneDay.find((d) => d.worked).numHours, 8);
+
+  const twoDays = applyPartTimeDaysPerWeek(weekDays, 2);
+  assert.deepEqual(
+    twoDays.filter((d) => d.worked).map((d) => d.dayOfWeek),
+    [2, 4]
+  );
+
+  // 3 days/week skips Fri Aug 7 holiday and fills a non-rest weekday in short 1-week view
+  const threeDays = applyPartTimeDaysPerWeek(weekDays, 3);
+  assert.equal(threeDays.filter((d) => d.worked).length, 3);
+});

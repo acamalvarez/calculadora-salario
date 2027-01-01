@@ -1,4 +1,5 @@
 import { normalizeRestDayOfWeek } from './payroll/calendar.js';
+import { normalizeContractType } from './payroll/legalRules.js';
 import { normalizePeriodType } from './payroll/periods.js';
 import {
   EMPTY_MANUAL_HOURS,
@@ -6,6 +7,7 @@ import {
   MANUAL_HOUR_KEYS,
   PRESET_DEFAULTS,
   buildDaysForPreset,
+  clearAllDays,
   getNetWorkedHours,
   normalizeHalfHour,
   normalizeInputMode,
@@ -59,7 +61,30 @@ export function serializeStateToParams(state) {
   const params = new URLSearchParams();
   const safePeriodType = normalizePeriodType(state.periodType);
   const safeInputMode = normalizeInputMode(state.inputMode);
+  const safeContractType = normalizeContractType(state.contractType);
+  const isPartTime = safeContractType === 'por_dias';
+
   if (safePeriodType !== 'quincenal') params.set('pt', safePeriodType);
+  if (isPartTime) {
+    params.set('ct', 'por_dias');
+    if (state.dailySalary !== undefined && state.dailySalary !== '') {
+      params.set('ds', String(state.dailySalary));
+    }
+    if (state.includeProportionalSundayRest === false) {
+      params.set('srp', '0');
+    }
+    if (state.hasSubsidizedOrBeneficiaryHealth === false) {
+      params.set('hs', '0');
+    }
+    if (
+      state.monthlyWorkedDaysOverride !== undefined &&
+      state.monthlyWorkedDaysOverride !== null &&
+      state.monthlyWorkedDaysOverride !== ''
+    ) {
+      params.set('md', String(state.monthlyWorkedDaysOverride));
+    }
+  }
+
   if (state.salaryMonth) params.set('s', String(state.salaryMonth));
   if (state.auxilioTransporte !== undefined && state.auxilioTransporte !== '') {
     params.set('a', String(state.auxilioTransporte));
@@ -71,6 +96,14 @@ export function serializeStateToParams(state) {
     const mhTuple = MANUAL_HOUR_KEYS.map((key) => parseManualHourValue(state.manualHours?.[key]));
     if (mhTuple.some((v) => v > 0)) {
       params.set('mh', mhTuple.join(':'));
+    }
+    if (
+      isPartTime &&
+      state.manualWorkedDays !== undefined &&
+      state.manualWorkedDays !== null &&
+      state.manualWorkedDays !== ''
+    ) {
+      params.set('wd', String(state.manualWorkedDays));
     }
   } else {
     params.set('p', state.activePreset === null ? 'none' : state.activePreset);
@@ -99,12 +132,21 @@ export function serializeStateToParams(state) {
 
   if (safeInputMode === 'daily' && Array.isArray(state.days) && state.startDate) {
     const safeRestDay = normalizeRestDayOfWeek(state.mandatoryRestDayOfWeek ?? 0);
-    const baseDays = buildDaysForPreset(state.startDate, state.activePreset, {
-      periodType: safePeriodType,
-      skipRestDays: state.skipRestDays,
-      skipSaturdays: state.skipSaturdays,
-      mandatoryRestDayOfWeek: safeRestDay,
-    });
+    const baseDays = isPartTime
+      ? clearAllDays(
+          buildDaysForPreset(state.startDate, null, {
+            periodType: safePeriodType,
+            skipRestDays: state.skipRestDays,
+            skipSaturdays: state.skipSaturdays,
+            mandatoryRestDayOfWeek: safeRestDay,
+          })
+        )
+      : buildDaysForPreset(state.startDate, state.activePreset, {
+          periodType: safePeriodType,
+          skipRestDays: state.skipRestDays,
+          skipSaturdays: state.skipSaturdays,
+          mandatoryRestDayOfWeek: safeRestDay,
+        });
     const overrides = encodeDayOverrides(state.days, baseDays);
     if (overrides) params.set('o', overrides);
   }
@@ -123,6 +165,8 @@ export function deserializeStateFromParams(searchStr) {
 
   const periodType = normalizePeriodType(params.get('pt'));
   const inputMode = normalizeInputMode(params.get('m'));
+  const contractType = normalizeContractType(params.get('ct'));
+  const isPartTime = contractType === 'por_dias';
   const presetRaw = params.get('p');
   const activePreset =
     presetRaw === 'none'
@@ -136,12 +180,13 @@ export function deserializeStateFromParams(searchStr) {
   const flexibleSchedule = skipSaturdays && params.get('fl') === '1';
   const mandatoryRestDayOfWeek = normalizeRestDayOfWeek(params.get('rd') ?? 0);
 
-  const baseDays = buildDaysForPreset(dateParam, activePreset, {
+  const rawBaseDays = buildDaysForPreset(dateParam, isPartTime ? null : activePreset, {
     periodType,
     skipRestDays,
     skipSaturdays,
     mandatoryRestDayOfWeek,
   });
+  const baseDays = isPartTime ? clearAllDays(rawBaseDays) : rawBaseDays;
   const days = applyDayOverrides(baseDays, params.get('o'));
 
   const mhRaw = params.get('mh');
@@ -165,6 +210,12 @@ export function deserializeStateFromParams(searchStr) {
   return {
     periodType,
     inputMode,
+    contractType,
+    dailySalary: params.get('ds') ?? '',
+    includeProportionalSundayRest: params.get('srp') !== '0',
+    hasSubsidizedOrBeneficiaryHealth: params.get('hs') !== '0',
+    monthlyWorkedDaysOverride: params.get('md') ?? '',
+    manualWorkedDays: params.get('wd') ?? '',
     manualHours,
     salaryMonth: params.get('s') ?? '',
     auxilioTransporte: params.get('a') ?? '0',
@@ -209,6 +260,27 @@ export function loadStateFromStorage(storage = null) {
       ...parsed,
       periodType: normalizePeriodType(parsed.periodType),
       inputMode: normalizeInputMode(parsed.inputMode),
+      contractType: normalizeContractType(parsed.contractType),
+      dailySalary:
+        parsed.dailySalary !== undefined && parsed.dailySalary !== null
+          ? String(parsed.dailySalary)
+          : '',
+      includeProportionalSundayRest:
+        parsed.includeProportionalSundayRest !== undefined
+          ? Boolean(parsed.includeProportionalSundayRest)
+          : true,
+      hasSubsidizedOrBeneficiaryHealth:
+        parsed.hasSubsidizedOrBeneficiaryHealth !== undefined
+          ? Boolean(parsed.hasSubsidizedOrBeneficiaryHealth)
+          : true,
+      monthlyWorkedDaysOverride:
+        parsed.monthlyWorkedDaysOverride !== undefined && parsed.monthlyWorkedDaysOverride !== null
+          ? String(parsed.monthlyWorkedDaysOverride)
+          : '',
+      manualWorkedDays:
+        parsed.manualWorkedDays !== undefined && parsed.manualWorkedDays !== null
+          ? String(parsed.manualWorkedDays)
+          : '',
       manualHours: normalizeManualHours(parsed.manualHours),
       mandatoryRestDayOfWeek: normalizeRestDayOfWeek(parsed.mandatoryRestDayOfWeek ?? 0),
       novedades: { ...EMPTY_NOVEDADES, ...(parsed.novedades || {}) },

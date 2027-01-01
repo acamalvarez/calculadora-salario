@@ -38,6 +38,12 @@ export const PAYROLL_FAQ_ITEMS = [
       'Aplica para trabajadores que devengan hasta 2 SMMLV ($249.095 mensuales en 2026 y $294.254 en 2027). En nómina colombiana el mes comercial es de 30 días, por lo que tanto el salario básico como el auxilio se prorratean en 7 (semanal), 10 (decadal), 15 (quincenal) o 30 días (mensual), descontando días de ausencias, incapacidades o vacaciones.',
   },
   {
+    id: 'faq-trabajo-por-dias',
+    question: '¿Cómo se liquida el salario y la seguridad social por días (servicio doméstico / tiempo parcial)?',
+    answer:
+      'Cuando se trabaja menos de 30 días al mes y se devenga menos de 1 SMMLV mensual (con salud en el Régimen Subsidiado/Sisbén o como beneficiario), el salario se calcula por los días laborados (mínimo SMMLV ÷ 30) más descanso dominical proporcional (+1/6 por día ordinario, CST Art. 173 num. 5) y auxilio de transporte solo por los días asistidos. La seguridad social se liquida mensualmente en PILA como Cotizante 51 (Decreto 1072/2015 y Ley 2466/2025): Pensión (4% trabajador / 12% empleador) y Caja de Compensación (4% empleador) sobre 1, 2, 3 o 4 semanas según los días del mes (1–7: 1/4 SMMLV, 8–14: 2/4, 15–21: 3/4, 22–29: 1 SMMLV), Salud $0, SENA/ICBF $0 y ARL siempre sobre 1 SMMLV completo.',
+  },
+  {
     id: 'faq-privacidad',
     question: '¿Esta calculadora guarda o envía mi información salarial a un servidor?',
     answer:

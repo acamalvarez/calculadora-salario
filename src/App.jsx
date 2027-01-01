@@ -151,9 +151,19 @@ export default function App() {
               <SalaryConfig
                 periodType={calc.periodType}
                 inputMode={calc.inputMode}
+                contractType={calc.contractType}
+                dailySalary={calc.dailySalary}
+                includeProportionalSundayRest={calc.includeProportionalSundayRest}
+                hasSubsidizedOrBeneficiaryHealth={calc.hasSubsidizedOrBeneficiaryHealth}
+                monthlyWorkedDaysOverride={calc.monthlyWorkedDaysOverride}
                 salaryMonth={calc.salaryMonth}
                 auxilioTransporte={calc.auxilioTransporte}
                 startDate={calc.startDate}
+                onContractTypeChange={calc.handleContractTypeChange}
+                onDailySalaryChange={calc.setDailySalary}
+                onIncludeProportionalSundayRestChange={calc.setIncludeProportionalSundayRest}
+                onHasSubsidizedOrBeneficiaryHealthChange={calc.setHasSubsidizedOrBeneficiaryHealth}
+                onMonthlyWorkedDaysOverrideChange={calc.setMonthlyWorkedDaysOverride}
                 onPeriodTypeChange={calc.handlePeriodTypeChange}
                 onSalaryChange={calc.setSalaryMonth}
                 onAuxilioChange={calc.setAuxilioTransporte}
@@ -170,8 +180,8 @@ export default function App() {
                   {[
                     {
                       key: 'daily',
-                      label: 'Por días',
-                      detail: 'Turnos y horario diario',
+                      label: 'Calendario diario',
+                      detail: 'Turnos y horario por fecha',
                       icon: CalendarDays,
                     },
                     {
@@ -226,6 +236,8 @@ export default function App() {
                 <>
                   <ShiftPresets
                     periodType={calc.periodType}
+                    contractType={calc.contractType}
+                    partTimeDaysPerWeek={calc.partTimeDaysPerWeek}
                     skipRestDays={calc.skipRestDays}
                     skipSaturdays={calc.skipSaturdays}
                     flexibleSchedule={calc.flexibleSchedule}
@@ -236,38 +248,52 @@ export default function App() {
                     onToggleSkipSaturdays={calc.handleToggleSkipSaturdays}
                     onToggleFlexibleSchedule={calc.setFlexibleSchedule}
                     onApplyPreset={calc.handleApplyPreset}
+                    onApplyPartTimePreset={calc.handleApplyPartTimePreset}
                     onClearAll={calc.handleClearAll}
                   />
 
                   <DayScheduleTable
                     periodType={calc.periodType}
+                    contractType={calc.contractType}
+                    skipSaturdays={calc.skipSaturdays}
+                    novedades={calc.novedades}
                     days={calc.days}
                     dayBreakdowns={calc.payroll.dayBreakdowns}
                     onUpdateDay={calc.handleUpdateDay}
                     onCopyDayToWorked={calc.handleCopyDayToWorked}
+                    onSwitchToPartTime={() =>
+                      calc.handleContractTypeChange('por_dias', { preserveDays: true })
+                    }
                     overtimeDailyExceeded={calc.payroll.overtimeDailyExceeded}
                     overtimeWeeklyExceeded={calc.payroll.overtimeWeeklyExceeded}
                   >
-                    <NovedadesSection
-                      novedades={calc.novedades}
-                      onUpdateNovedad={calc.handleUpdateNovedad}
-                      novedadesError={calc.payroll.novedadesError}
-                      maxCommercialDays={calc.payroll.diasPeriodo}
-                    />
-                    <CompensatorioSection
-                      periodType={calc.periodType}
-                      compensatorio={calc.compensatorio}
-                      compensatorioMode={calc.compensatorioMode}
-                      onCompensatorioChange={calc.setCompensatorio}
-                      onCompensatorioModeChange={calc.setCompensatorioMode}
-                      totalHorasDominicales={calc.payroll.totalHorasDominicales}
-                      compensatorioError={calc.payroll.compensatorioError}
-                    />
+                    {calc.contractType !== 'por_dias' && (
+                      <>
+                        <NovedadesSection
+                          novedades={calc.novedades}
+                          onUpdateNovedad={calc.handleUpdateNovedad}
+                          novedadesError={calc.payroll.novedadesError}
+                          maxCommercialDays={calc.payroll.diasPeriodo}
+                        />
+                        <CompensatorioSection
+                          periodType={calc.periodType}
+                          compensatorio={calc.compensatorio}
+                          compensatorioMode={calc.compensatorioMode}
+                          onCompensatorioChange={calc.setCompensatorio}
+                          onCompensatorioModeChange={calc.setCompensatorioMode}
+                          totalHorasDominicales={calc.payroll.totalHorasDominicales}
+                          compensatorioError={calc.payroll.compensatorioError}
+                        />
+                      </>
+                    )}
                   </DayScheduleTable>
                 </>
               ) : (
                 <ManualHoursSection
                   periodType={calc.periodType}
+                  contractType={calc.contractType}
+                  manualWorkedDays={calc.manualWorkedDays}
+                  onManualWorkedDaysChange={calc.setManualWorkedDays}
                   startDate={calc.startDate}
                   manualHours={calc.manualHours}
                   payroll={calc.payroll}
@@ -276,21 +302,25 @@ export default function App() {
                   onClearManualHours={calc.handleClearManualHours}
                   onImportDailyToManualHours={calc.handleImportDailyToManualHours}
                 >
-                  <NovedadesSection
-                    novedades={calc.novedades}
-                    onUpdateNovedad={calc.handleUpdateNovedad}
-                    novedadesError={calc.payroll.novedadesError}
-                    maxCommercialDays={calc.payroll.diasPeriodo}
-                  />
-                  <CompensatorioSection
-                    periodType={calc.periodType}
-                    compensatorio={calc.compensatorio}
-                    compensatorioMode={calc.compensatorioMode}
-                    onCompensatorioChange={calc.setCompensatorio}
-                    onCompensatorioModeChange={calc.setCompensatorioMode}
-                    totalHorasDominicales={calc.payroll.totalHorasDominicales}
-                    compensatorioError={calc.payroll.compensatorioError}
-                  />
+                  {calc.contractType !== 'por_dias' && (
+                    <>
+                      <NovedadesSection
+                        novedades={calc.novedades}
+                        onUpdateNovedad={calc.handleUpdateNovedad}
+                        novedadesError={calc.payroll.novedadesError}
+                        maxCommercialDays={calc.payroll.diasPeriodo}
+                      />
+                      <CompensatorioSection
+                        periodType={calc.periodType}
+                        compensatorio={calc.compensatorio}
+                        compensatorioMode={calc.compensatorioMode}
+                        onCompensatorioChange={calc.setCompensatorio}
+                        onCompensatorioModeChange={calc.setCompensatorioMode}
+                        totalHorasDominicales={calc.payroll.totalHorasDominicales}
+                        compensatorioError={calc.payroll.compensatorioError}
+                      />
+                    </>
+                  )}
                 </ManualHoursSection>
               )}
             </div>
@@ -298,6 +328,7 @@ export default function App() {
             <div className="print-layout-reset lg:col-span-5 lg:sticky lg:top-6">
               <PayslipCard
                 payroll={calc.payroll}
+                employerSummary={calc.employerSummary}
                 startDate={calc.startDate}
                 endDate={calc.endDate}
                 days={calc.days}
@@ -305,6 +336,7 @@ export default function App() {
               />
               <BenefitsAndCostCard
                 payroll={calc.payroll}
+                summary={calc.employerSummary}
                 arlRiskClass={calc.arlRiskClass}
                 onArlRiskClassChange={calc.setArlRiskClass}
                 exonerated={calc.exonerated}

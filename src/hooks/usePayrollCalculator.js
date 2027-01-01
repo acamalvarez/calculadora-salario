@@ -4,8 +4,10 @@ import {
   EMPTY_MANUAL_HOURS,
   EMPTY_NOVEDADES,
   MANUAL_HOUR_KEYS,
+  applyPartTimeDaysPerWeek,
   applyPresetToDays,
   buildDaysForPreset,
+  calculateBenefitsAndEmployerCost,
   calculatePayroll,
   clampNovedades,
   clearAllDays,
@@ -18,6 +20,7 @@ import {
   getInitialPeriodDate,
   getLegalValuesForDate,
   getNetWorkedHours,
+  normalizeContractType,
   normalizeInputMode,
   normalizeManualHours,
   normalizePeriodType,
@@ -51,6 +54,12 @@ function toManualHourInputMap(raw) {
   return map;
 }
 
+function countWorkedDays(daysList) {
+  return Array.isArray(daysList)
+    ? daysList.filter((d) => d.worked !== false && getNetWorkedHours(d) > 0).length
+    : 0;
+}
+
 function resolveInitialState() {
   if (typeof window !== 'undefined' && window.location.search) {
     const fromUrl = deserializeStateFromParams(window.location.search);
@@ -70,6 +79,12 @@ function resolveInitialState() {
   return {
     periodType: initialPeriod,
     inputMode: 'daily',
+    contractType: 'tiempo_completo',
+    dailySalary: String(Math.round(initialLegal.smmlv / 30)),
+    includeProportionalSundayRest: true,
+    hasSubsidizedOrBeneficiaryHealth: true,
+    monthlyWorkedDaysOverride: '',
+    manualWorkedDays: '',
     manualHours: { ...EMPTY_MANUAL_HOURS },
     salaryMonth: String(initialLegal.smmlv),
     auxilioTransporte: String(initialLegal.auxilioTransporte),
@@ -98,6 +113,23 @@ export function usePayrollCalculator() {
 
   const [periodType, setPeriodType] = useState(normalizePeriodType(initial.periodType));
   const [inputMode, setInputMode] = useState(normalizeInputMode(initial.inputMode));
+  const [contractType, setContractType] = useState(normalizeContractType(initial.contractType));
+  const [dailySalary, setDailySalary] = useState(initial.dailySalary ?? '');
+  const [includeProportionalSundayRest, setIncludeProportionalSundayRest] = useState(
+    initial.includeProportionalSundayRest !== undefined
+      ? Boolean(initial.includeProportionalSundayRest)
+      : true
+  );
+  const [hasSubsidizedOrBeneficiaryHealth, setHasSubsidizedOrBeneficiaryHealth] = useState(
+    initial.hasSubsidizedOrBeneficiaryHealth !== undefined
+      ? Boolean(initial.hasSubsidizedOrBeneficiaryHealth)
+      : true
+  );
+  const [monthlyWorkedDaysOverride, setMonthlyWorkedDaysOverride] = useState(
+    initial.monthlyWorkedDaysOverride ?? ''
+  );
+  const [manualWorkedDays, setManualWorkedDays] = useState(initial.manualWorkedDays ?? '');
+  const [partTimeDaysPerWeek, setPartTimeDaysPerWeek] = useState(1);
   const [manualHours, setManualHours] = useState(() => toManualHourInputMap(initial.manualHours));
   const [salaryMonth, setSalaryMonth] = useState(initial.salaryMonth);
   const [auxilioTransporte, setAuxilioTransporte] = useState(initial.auxilioTransporte);
@@ -123,6 +155,12 @@ export function usePayrollCalculator() {
     saveStateToStorage({
       periodType,
       inputMode,
+      contractType,
+      dailySalary,
+      includeProportionalSundayRest,
+      hasSubsidizedOrBeneficiaryHealth,
+      monthlyWorkedDaysOverride,
+      manualWorkedDays,
       manualHours: normalizedManualHours,
       salaryMonth,
       auxilioTransporte,
@@ -142,6 +180,12 @@ export function usePayrollCalculator() {
   }, [
     periodType,
     inputMode,
+    contractType,
+    dailySalary,
+    includeProportionalSundayRest,
+    hasSubsidizedOrBeneficiaryHealth,
+    monthlyWorkedDaysOverride,
+    manualWorkedDays,
     normalizedManualHours,
     salaryMonth,
     auxilioTransporte,
@@ -166,6 +210,12 @@ export function usePayrollCalculator() {
       days,
       periodType,
       inputMode: 'daily',
+      contractType,
+      dailySalary: parseFloat(dailySalary) || 0,
+      includeProportionalSundayRest,
+      hasSubsidizedOrBeneficiaryHealth,
+      monthlyWorkedDaysOverride,
+      manualWorkedDays,
       startDate,
       compensatorio: parseFloat(compensatorio) || 0,
       compensatorioMode,
@@ -179,6 +229,12 @@ export function usePayrollCalculator() {
     auxilioTransporte,
     days,
     periodType,
+    contractType,
+    dailySalary,
+    includeProportionalSundayRest,
+    hasSubsidizedOrBeneficiaryHealth,
+    monthlyWorkedDaysOverride,
+    manualWorkedDays,
     startDate,
     compensatorio,
     compensatorioMode,
@@ -197,6 +253,12 @@ export function usePayrollCalculator() {
       days,
       periodType,
       inputMode: 'totals',
+      contractType,
+      dailySalary: parseFloat(dailySalary) || 0,
+      includeProportionalSundayRest,
+      hasSubsidizedOrBeneficiaryHealth,
+      monthlyWorkedDaysOverride,
+      manualWorkedDays,
       manualHours: normalizedManualHours,
       startDate,
       compensatorio: parseFloat(compensatorio) || 0,
@@ -213,6 +275,12 @@ export function usePayrollCalculator() {
     auxilioTransporte,
     days,
     periodType,
+    contractType,
+    dailySalary,
+    includeProportionalSundayRest,
+    hasSubsidizedOrBeneficiaryHealth,
+    monthlyWorkedDaysOverride,
+    manualWorkedDays,
     normalizedManualHours,
     startDate,
     compensatorio,
@@ -223,6 +291,11 @@ export function usePayrollCalculator() {
     mandatoryRestDayOfWeek,
     novedades,
   ]);
+
+  const employerSummary = useMemo(
+    () => calculateBenefitsAndEmployerCost(payroll, { arlRiskClass, exonerated }),
+    [payroll, arlRiskClass, exonerated]
+  );
 
   const hasDailyExtraHours = useMemo(
     () => MANUAL_HOUR_KEYS.some((key) => (dailyPayrollPreview.sumTotalTipoHora[key] || 0) > 0),
@@ -236,16 +309,80 @@ export function usePayrollCalculator() {
     const nextMaxDays = getDiasPeriodo(convertInputDate(nextDate), safePeriod);
     setPeriodType(safePeriod);
     setStartDate(nextDate);
-    setDays(
-      buildDaysForPreset(nextDate, activePreset, {
+
+    if (contractType === 'por_dias') {
+      const baseDays = buildDaysForPreset(nextDate, null, {
         periodType: safePeriod,
         skipRestDays,
         skipSaturdays,
         mandatoryRestDayOfWeek: safeRestDay,
-      })
-    );
+      });
+      const nextDays = partTimeDaysPerWeek
+        ? applyPartTimeDaysPerWeek(baseDays, partTimeDaysPerWeek)
+        : clearAllDays(baseDays);
+      setDays(nextDays);
+      setMonthlyWorkedDaysOverride('');
+      setManualWorkedDays((prev) => {
+        if (prev === '') return String(countWorkedDays(nextDays));
+        const clamped = Math.max(0, Math.min(nextMaxDays, Math.floor(Number(prev) || 0)));
+        return String(clamped);
+      });
+    } else {
+      setDays(
+        buildDaysForPreset(nextDate, activePreset, {
+          periodType: safePeriod,
+          skipRestDays,
+          skipSaturdays,
+          mandatoryRestDayOfWeek: safeRestDay,
+        })
+      );
+    }
+
     setCompensatorio('0');
     setNovedades((prev) => clampNovedades(prev, nextMaxDays));
+  }
+
+  function handleContractTypeChange(nextRawType, { preserveDays = false } = {}) {
+    const nextType = normalizeContractType(nextRawType);
+    if (nextType === contractType) return;
+    setContractType(nextType);
+    setMonthlyWorkedDaysOverride('');
+
+    if (nextType === 'por_dias') {
+      if (!dailySalary || parseFloat(dailySalary) <= 0) {
+        setDailySalary(String(Math.round(payroll.smmlv / 30)));
+      }
+      if (preserveDays) {
+        setPartTimeDaysPerWeek(null);
+        setManualWorkedDays(String(countWorkedDays(days)));
+      } else {
+        const nextDays = applyPartTimeDaysPerWeek(days, 1);
+        setPartTimeDaysPerWeek(1);
+        setDays(nextDays);
+        setManualWorkedDays(String(countWorkedDays(nextDays)));
+      }
+      setCompensatorio('0');
+    } else {
+      setActivePreset((prev) => (prev === null ? 'morning' : prev));
+      setDays(
+        buildDaysForPreset(startDate, activePreset || 'morning', {
+          periodType,
+          skipRestDays,
+          skipSaturdays,
+          mandatoryRestDayOfWeek,
+        })
+      );
+    }
+  }
+
+  function handleApplyPartTimePreset(daysPerWeek) {
+    setPartTimeDaysPerWeek(daysPerWeek);
+    setMonthlyWorkedDaysOverride('');
+    setDays((prev) => {
+      const next = applyPartTimeDaysPerWeek(prev, daysPerWeek);
+      setManualWorkedDays(String(countWorkedDays(next)));
+      return next;
+    });
   }
 
   function handlePeriodTypeChange(nextRawPeriod) {
@@ -291,7 +428,11 @@ export function usePayrollCalculator() {
   }
 
   function handleApplySmmlv() {
-    setSalaryMonth(String(payroll.smmlv));
+    if (contractType === 'por_dias') {
+      setDailySalary(String(Math.round(payroll.smmlv / 30)));
+    } else {
+      setSalaryMonth(String(payroll.smmlv));
+    }
     setAuxilioTransporte(String(payroll.auxilioTransporteLegal));
   }
 
@@ -328,11 +469,17 @@ export function usePayrollCalculator() {
 
   function handleClearAll() {
     setActivePreset(null);
+    setPartTimeDaysPerWeek(null);
+    setManualWorkedDays('0');
+    setMonthlyWorkedDaysOverride('');
     setDays((prev) => clearAllDays(prev));
     setCompensatorio('0');
   }
 
   const handleUpdateDay = useCallback((index, field, value) => {
+    if (field === 'worked') {
+      setPartTimeDaysPerWeek(null);
+    }
     setDays((prev) =>
       prev.map((day, i) => {
         if (i !== index) return day;
@@ -358,6 +505,9 @@ export function usePayrollCalculator() {
     (nextMode) => {
       const safeMode = normalizeInputMode(nextMode);
       if (safeMode === inputMode) return;
+      if (safeMode === 'totals' && contractType === 'por_dias' && manualWorkedDays === '') {
+        setManualWorkedDays(String(countWorkedDays(days)));
+      }
       const targetDominicales =
         safeMode === 'daily'
           ? dailyPayrollPreview.totalHorasDominicales
@@ -367,7 +517,15 @@ export function usePayrollCalculator() {
       }
       setInputMode(safeMode);
     },
-    [inputMode, dailyPayrollPreview.totalHorasDominicales, normalizedManualHours, compensatorio]
+    [
+      inputMode,
+      contractType,
+      manualWorkedDays,
+      days,
+      dailyPayrollPreview.totalHorasDominicales,
+      normalizedManualHours,
+      compensatorio,
+    ]
   );
 
   const handleUpdateManualHour = useCallback((key, rawValue) => {
@@ -398,6 +556,12 @@ export function usePayrollCalculator() {
     const query = serializeStateToParams({
       periodType,
       inputMode,
+      contractType,
+      dailySalary,
+      includeProportionalSundayRest,
+      hasSubsidizedOrBeneficiaryHealth,
+      monthlyWorkedDaysOverride,
+      manualWorkedDays,
       manualHours: normalizedManualHours,
       salaryMonth,
       auxilioTransporte,
@@ -422,6 +586,8 @@ export function usePayrollCalculator() {
   function handleApplyOptimizerScenario(scenarioB, targetYearMonth) {
     const targetStartDate = `${targetYearMonth}-01`;
     const applied = applyScenarioToPeriodDays(targetStartDate, 'mensual', scenarioB);
+    setContractType('tiempo_completo');
+    setMonthlyWorkedDaysOverride('');
     setInputMode('daily');
     setPeriodType('mensual');
     setStartDate(targetStartDate);
@@ -449,15 +615,21 @@ export function usePayrollCalculator() {
   }
 
   const endDate = days.length > 0 ? days[days.length - 1].date : startDate;
-  const ordinaryHoursPerDay = getHorasOrdinariasDia(
-    convertInputDate(startDate),
-    workWeekDays,
-    false
-  );
+  const ordinaryHoursPerDay =
+    contractType === 'por_dias'
+      ? 8
+      : getHorasOrdinariasDia(convertInputDate(startDate), workWeekDays, false);
 
   return {
     periodType,
     inputMode,
+    contractType,
+    dailySalary,
+    includeProportionalSundayRest,
+    hasSubsidizedOrBeneficiaryHealth,
+    monthlyWorkedDaysOverride,
+    manualWorkedDays,
+    partTimeDaysPerWeek,
     manualHours,
     hasDailyExtraHours,
     salaryMonth,
@@ -477,13 +649,21 @@ export function usePayrollCalculator() {
     exonerated,
     ordinaryHoursPerDay,
     payroll,
+    employerSummary,
     setSalaryMonth,
+    setDailySalary,
+    setIncludeProportionalSundayRest,
+    setHasSubsidizedOrBeneficiaryHealth,
+    setMonthlyWorkedDaysOverride,
+    setManualWorkedDays,
     setAuxilioTransporte,
     setFlexibleSchedule,
     setCompensatorio,
     setCompensatorioMode,
     setArlRiskClass,
     setExonerated,
+    handleContractTypeChange,
+    handleApplyPartTimePreset,
     handlePeriodTypeChange,
     handleInputModeChange,
     handleUpdateManualHour,
