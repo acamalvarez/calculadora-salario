@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, ChevronsUpDown } from 'lucide-react';
+import { ChevronRight, ChevronsUpDown, Info } from 'lucide-react';
 import {
   convertInputDate,
   formatCOP,
   formatHours,
   getIsoWeekKey,
   getNetWorkedHours,
+  normalizeContractType,
   normalizePeriodType,
 } from '../lib/payroll.js';
 import DayRow from './DayRow.jsx';
@@ -33,18 +34,34 @@ function buildInitialOpenWeeks(weekGroups) {
 
 export default function DayScheduleTable({
   periodType = 'quincenal',
+  contractType = 'tiempo_completo',
+  skipSaturdays = false,
+  novedades = null,
   days,
   dayBreakdowns = {},
   onUpdateDay,
   onCopyDayToWorked,
+  onSwitchToPartTime,
   overtimeDailyExceeded = [],
   overtimeWeeklyExceeded = [],
   children,
 }) {
   const safePeriodType = normalizePeriodType(periodType);
+  const isPartTime = normalizeContractType(contractType) === 'por_dias';
   const useWeeklyGroups = days.length > 16;
   const hasOvertimeCapWarning =
     overtimeDailyExceeded.length > 0 || overtimeWeeklyExceeded.length > 0;
+
+  const showPartTimeHint = useMemo(() => {
+    if (isPartTime || !onSwitchToPartTime) return false;
+    if ((novedades?.ausenciaNoRemunerada || 0) > 0) return false;
+    const regularDays = days.filter(
+      (d) => !d.isRestDay && !(skipSaturdays && d.isSaturday)
+    );
+    if (regularDays.length < 3) return false;
+    const checkedRegularDays = regularDays.filter((d) => d.worked !== false).length;
+    return checkedRegularDays < regularDays.length;
+  }, [isPartTime, onSwitchToPartTime, novedades, days, skipSaturdays]);
 
   const weekGroups = useMemo(() => {
     if (!useWeeklyGroups) return [];
@@ -160,6 +177,28 @@ export default function DayScheduleTable({
           </button>
         )}
       </div>
+
+      {showPartTimeHint && (
+        <div
+          role="status"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs text-sky-900"
+        >
+          <span className="inline-flex items-start gap-2 min-w-0 flex-1">
+            <Info className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              En <strong>Tiempo completo</strong>, los días desmarcados siguen pagándose dentro del salario básico fijo. Si liquidas a alguien que trabaja solo algunos días (ej. servicio doméstico), cambia a <strong>Trabajo por días</strong>.
+            </span>
+          </span>
+          <button
+            type="button"
+            id="btn-switch-to-part-time"
+            onClick={onSwitchToPartTime}
+            className="shrink-0 font-semibold text-sky-900 bg-white hover:bg-sky-100 border border-sky-300 rounded-lg px-2.5 py-1.5 transition-colors cursor-pointer"
+          >
+            Cambiar a Trabajo por días
+          </button>
+        </div>
+      )}
 
       {!useWeeklyGroups ? (
         <>

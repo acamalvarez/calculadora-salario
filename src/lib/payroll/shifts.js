@@ -463,3 +463,61 @@ export function copyDayScheduleToWorked(days, sourceIndex) {
 export function clearAllDays(days) {
   return days.map((day) => ({ ...day, worked: false, numHours: 0 }));
 }
+
+export const PART_TIME_PRESET_WEEKDAYS = {
+  1: [3],
+  2: [2, 4],
+  3: [1, 3, 5],
+};
+
+export function applyPartTimeDaysPerWeek(
+  days,
+  daysPerWeek,
+  { startHour = 8, endHour = 17, lunchHours = 1 } = {}
+) {
+  const safeDaysPerWeek = PART_TIME_PRESET_WEEKDAYS[daysPerWeek] ? Number(daysPerWeek) : 1;
+  const targetWeekdays = PART_TIME_PRESET_WEEKDAYS[safeDaysPerWeek];
+  const safeStart = normalizeHalfHour(startHour, 8);
+  const safeEnd = normalizeHalfHour(endHour, 17);
+  const safeLunch = Math.max(0, roundToHalf(lunchHours));
+
+  // Track which ISO weeks already got days and handle holiday collisions in a short week
+  const selectedIndexes = new Set();
+  days.forEach((day, idx) => {
+    if (targetWeekdays.includes(day.dayOfWeek) && !day.holidayName) {
+      selectedIndexes.add(idx);
+    }
+  });
+
+  if (days.length > 0 && days.length <= 7 && selectedIndexes.size < safeDaysPerWeek) {
+    // Prefer target weekday even if holiday, then next non-rest weekday, then any remaining day
+    for (let i = 0; i < days.length && selectedIndexes.size < safeDaysPerWeek; i++) {
+      if (targetWeekdays.includes(days[i].dayOfWeek) && !selectedIndexes.has(i)) {
+        selectedIndexes.add(i);
+      }
+    }
+    for (let i = 0; i < days.length && selectedIndexes.size < safeDaysPerWeek; i++) {
+      if (!days[i].isRestDay && !selectedIndexes.has(i)) {
+        selectedIndexes.add(i);
+      }
+    }
+  }
+
+  return days.map((day, idx) => {
+    const worked = selectedIndexes.has(idx);
+    if (!worked) {
+      return { ...day, worked: false, numHours: 0 };
+    }
+    const updated = {
+      ...day,
+      worked: true,
+      startHour: safeStart,
+      endHour: safeEnd,
+      lunchHours: safeLunch,
+    };
+    return {
+      ...updated,
+      numHours: getNetWorkedHours(updated),
+    };
+  });
+}

@@ -6,6 +6,7 @@ import {
   formatCOP,
   formatHours,
   getCostHours,
+  normalizeContractType,
   normalizePeriodType,
   parseManualHourValue,
 } from '../lib/payroll.js';
@@ -88,6 +89,9 @@ function HourField({
 
 export default function ManualHoursSection({
   periodType = 'quincenal',
+  contractType = 'tiempo_completo',
+  manualWorkedDays = '',
+  onManualWorkedDaysChange,
   startDate,
   manualHours,
   payroll,
@@ -98,8 +102,10 @@ export default function ManualHoursSection({
   children,
 }) {
   const periodMeta = PERIOD_META[normalizePeriodType(periodType)];
+  const isPartTime = normalizeContractType(contractType) === 'por_dias';
   const referenceDate = startDate ? convertInputDate(startDate) : new Date();
   const factors = getCostHours(referenceDate);
+  const recargoDom = payroll.recargoDominicalPercent / 100;
 
   const totalEnteredHours = MANUAL_HOUR_KEYS.reduce(
     (sum, key) => sum + (payroll.sumTotalTipoHora[key] || 0),
@@ -115,10 +121,14 @@ export default function ManualHoursSection({
       <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
         <div>
           <h2 id="manual-hours-heading" className="text-lg font-bold text-slate-900 tracking-tight">
-            2. Horas extras y recargos del periodo
+            {isPartTime
+              ? '2. Días trabajados y recargos del periodo'
+              : '2. Horas extras y recargos del periodo'}
           </h2>
           <p className="text-sm text-slate-500">
-            Ingresa el total acumulado de cada concepto (se admiten decimales como 1,5 o 2,25 h). Las horas ordinarias diurnas ya están incluidas en el {periodMeta.basicLabel.toLowerCase()}.
+            {isPartTime
+              ? 'Indica cuántos días laboró en el periodo y, si hubo extras o recargos, ingresa el total acumulado de cada concepto.'
+              : `Ingresa el total acumulado de cada concepto (se admiten decimales como 1,5 o 2,25 h). Las horas ordinarias diurnas ya están incluidas en el ${periodMeta.basicLabel.toLowerCase()}.`}
           </p>
         </div>
 
@@ -150,6 +160,46 @@ export default function ManualHoursSection({
           </button>
         </div>
       </div>
+
+      {isPartTime && onManualWorkedDaysChange && (
+        <div className="mb-5 rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <label
+              htmlFor="manualWorkedDays"
+              className="block text-sm font-semibold text-slate-800 mb-0.5"
+            >
+              Días trabajados {periodMeta.inThisNoun}
+            </label>
+            <p id="manual-worked-days-hint" className="text-xs text-slate-500">
+              Máximo {payroll.diasPeriodo} días para este periodo ({periodMeta.label.toLowerCase()}).
+            </p>
+          </div>
+          <input
+            id="manualWorkedDays"
+            name="manualWorkedDays"
+            type="number"
+            inputMode="numeric"
+            min="0"
+            max={payroll.diasPeriodo}
+            step="1"
+            aria-describedby="manual-worked-days-hint"
+            value={manualWorkedDays}
+            onChange={(e) => {
+              const raw = e.target.value;
+              if (raw === '') {
+                onManualWorkedDaysChange('');
+                return;
+              }
+              const clamped = Math.max(
+                0,
+                Math.min(payroll.diasPeriodo, Math.floor(Number(raw) || 0))
+              );
+              onManualWorkedDaysChange(String(clamped));
+            }}
+            className="w-24 rounded-xl border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm font-semibold text-slate-900 tabular-nums focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none"
+          />
+        </div>
+      )}
 
       <div className="space-y-5">
         <fieldset className="border-0 p-0 m-0">
@@ -183,14 +233,22 @@ export default function ManualHoursSection({
           </legend>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             {SUNDAY_GROUPS.map((item, idx) => {
-              const factor = factors[item.key];
+              let factor = factors[item.key];
+              let isSurchargeOnly = item.isSurchargeOnly;
+              if (isPartTime && item.key === 'dominical_diurna') {
+                factor = recargoDom;
+                isSurchargeOnly = true;
+              } else if (isPartTime && item.key === 'dominical_nocturna') {
+                factor = +(recargoDom + 0.35).toFixed(2);
+                isSurchargeOnly = true;
+              }
               return (
                 <HourField
                   key={item.key}
                   fieldKey={item.key}
                   label={item.label}
                   factor={factor}
-                  isSurchargeOnly={item.isSurchargeOnly}
+                  isSurchargeOnly={isSurchargeOnly}
                   value={manualHours[item.key]}
                   unitRate={payroll.salaryHour * factor}
                   subtotal={payroll.pagoPorTipoHora[item.key] || 0}
@@ -230,7 +288,7 @@ export default function ManualHoursSection({
         <p className="mt-3 flex items-start gap-2 text-xs text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2">
           <Info className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" aria-hidden="true" />
           <span>
-            Este periodo cruza un cambio normativo (divisor legal o recargo dominical). En modo Totales se aplican las tarifas vigentes al <strong>{startDate}</strong>; si necesitas exactitud día por día, usa el modo <strong>Por días</strong>.
+            Este periodo cruza un cambio normativo (divisor legal o recargo dominical). En modo Totales se aplican las tarifas vigentes al <strong>{startDate}</strong>; si necesitas exactitud día por día, usa el modo <strong>Calendario diario</strong>.
           </span>
         </p>
       )}

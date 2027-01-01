@@ -167,3 +167,43 @@ export function getEmployeeHealthRate(monthlyIbc, smmlv, date = new Date()) {
   const bracket = HEALTH_2027_BRACKETS.find((entry) => ratio <= entry.maxRatio + eps);
   return bracket ? bracket.rate : 0.065;
 }
+
+export const CONTRACT_TYPES = ['tiempo_completo', 'por_dias'];
+
+export function normalizeContractType(value) {
+  return value === 'por_dias' ? 'por_dias' : 'tiempo_completo';
+}
+
+// Cotización por semanas para trabajadores dependientes de tiempo parcial
+// (Decreto 1072 de 2015 Art. 2.2.1.6.4.6 / Decreto 2616 de 2013 Art. 6 / Ley 2466 de 2025 Circular 093 de 2025)
+export const PART_TIME_WEEKLY_BRACKETS = [
+  { minDays: 1, maxDays: 7, weeks: 1, fraction: 0.25, label: '1 a 7 días · 1 semana (1/4 SMMLV)' },
+  { minDays: 8, maxDays: 14, weeks: 2, fraction: 0.5, label: '8 a 14 días · 2 semanas (2/4 SMMLV)' },
+  { minDays: 15, maxDays: 21, weeks: 3, fraction: 0.75, label: '15 a 21 días · 3 semanas (3/4 SMMLV)' },
+  { minDays: 22, maxDays: 29, weeks: 4, fraction: 1, label: '22 a 29 días · 4 semanas (1 SMMLV)' },
+];
+
+export function getPartTimeWeeklyBracket(monthlyWorkedDays, smmlv) {
+  const days = Math.max(0, Math.floor(Number(monthlyWorkedDays) || 0));
+  const safeSmmlv = Number.isFinite(smmlv) && smmlv > 0 ? smmlv : 0;
+  if (days <= 0) {
+    return { days: 0, weeks: 0, fraction: 0, ibc: 0, label: 'Sin días laborados' };
+  }
+  const bracket =
+    PART_TIME_WEEKLY_BRACKETS.find((entry) => days >= entry.minDays && days <= entry.maxDays) ||
+    PART_TIME_WEEKLY_BRACKETS[PART_TIME_WEEKLY_BRACKETS.length - 1];
+  return {
+    days,
+    weeks: bracket.weeks,
+    fraction: bracket.fraction,
+    ibc: safeSmmlv * bracket.fraction,
+    label: bracket.label,
+  };
+}
+
+export function getPeriodMonthlyFactor(periodType) {
+  if (periodType === 'semanal') return 4;
+  if (periodType === 'decadal') return 3;
+  if (periodType === 'quincenal') return 2;
+  return 1;
+}

@@ -32,6 +32,11 @@ export {
   getFspRate,
   is2027HealthReformActive,
   getEmployeeHealthRate,
+  CONTRACT_TYPES,
+  PART_TIME_WEEKLY_BRACKETS,
+  normalizeContractType,
+  getPartTimeWeeklyBracket,
+  getPeriodMonthlyFactor,
 } from './payroll/legalRules.js';
 
 export {
@@ -82,6 +87,8 @@ export {
   toggleSaturdays,
   copyDayScheduleToWorked,
   clearAllDays,
+  PART_TIME_PRESET_WEEKDAYS,
+  applyPartTimeDaysPerWeek,
 } from './payroll/shifts.js';
 
 export { calculatePayroll } from './payroll/calculator.js';

@@ -48,19 +48,32 @@ export function formatPercent(rate, decimals = 1) {
   return `${(numeric * 100).toFixed(decimals).replace('.', ',')}%`;
 }
 
-export function buildPlainTextSummary(payroll, startDate, endDate) {
+export function buildPlainTextSummary(payroll, startDate, endDate, employerSummary = null) {
   const periodMeta = PERIOD_META[normalizePeriodType(payroll.periodType)];
   const diasPeriodo = payroll.diasPeriodo ?? payroll.diasQuincena;
   const diasBasico = payroll.diasBasicoOrdinario ?? diasPeriodo;
   const diasTransp = payroll.diasTransporte ?? diasPeriodo;
+  const isPartTime = payroll.contractType === 'por_dias';
+  const isCotizante51 = isPartTime && payroll.socialSecurityScheme === 'cotizante51';
   const modeSuffix = payroll.inputMode === 'totals' ? ' · Totales' : '';
+  const contractSuffix = isPartTime ? ' · Trabajo por días' : '';
   const lines = [
-    `Desprendible estimado · ${periodMeta.label}${modeSuffix} (${startDate} a ${endDate})`,
-    `Divisor: ${payroll.horasMensuales} h/mes · Valor hora: ${formatCOP(payroll.salaryHour)}`,
+    `Desprendible estimado · ${periodMeta.label}${contractSuffix}${modeSuffix} (${startDate} a ${endDate})`,
+    isPartTime
+      ? `Valor día: ${formatCOP(payroll.dailySalary)} · Días laborados: ${payroll.workedDaysInPeriod} · Días/mes PILA: ${payroll.monthlyWorkedDays}`
+      : `Divisor: ${payroll.horasMensuales} h/mes · Valor hora: ${formatCOP(payroll.salaryHour)}`,
     '',
     'DEVENGADO:',
-    `- Salario básico (${diasBasico} días): ${formatCOP(payroll.pagoDias)}`,
+    isPartTime
+      ? `- Salario por días laborados (${diasBasico} días): ${formatCOP(payroll.pagoDias)}`
+      : `- Salario básico (${diasBasico} días): ${formatCOP(payroll.pagoDias)}`,
   ];
+
+  if (isPartTime && payroll.pagoDescansoDominical > 0) {
+    lines.push(
+      `- Descanso dominical proporcional +1/6 (${payroll.ordinaryWorkedDaysInPeriod} días ord.): ${formatCOP(payroll.pagoDescansoDominical)}`
+    );
+  }
 
   if (payroll.pagoIncapEps > 0) {
     lines.push(
@@ -100,18 +113,41 @@ export function buildPlainTextSummary(payroll, startDate, endDate) {
   lines.push(`Total devengado: ${formatCOP(payroll.totalDevengado)}`);
   lines.push('');
   lines.push(
-    `DEDUCCIONES${payroll.ibcCapped ? ' (IBC tope 25 SMMLV)' : ''}:`
+    `DEDUCCIONES${payroll.ibcCapped ? ' (IBC tope 25 SMMLV)' : ''}${isPartTime && payroll.periodType !== 'mensual' ? ' (retención proporcional)' : ''}:`
   );
-  const saludPct = Number(((payroll.saludRate ?? 0.04) * 100).toFixed(1));
-  lines.push(`- Salud (${saludPct}%): -${formatCOP(payroll.salud)}`);
-  lines.push(`- Pensión (4%): -${formatCOP(payroll.pension)}`);
+  if (isCotizante51) {
+    lines.push(`- Salud (0% · Subsidiado/benef.): ${formatCOP(0)}`);
+  } else {
+    const saludPct = Number(((payroll.saludRate ?? 0.04) * 100).toFixed(1));
+    lines.push(`- Salud (${saludPct}%): -${formatCOP(payroll.salud)}`);
+  }
+  lines.push(
+    `- Pensión (4%): ${payroll.pension > 0 ? `-${formatCOP(payroll.pension)}` : formatCOP(0)}`
+  );
   if (payroll.fsp > 0) {
     const fspPct = Number((payroll.fspRate * 100).toFixed(1));
     lines.push(`- Fondo de Solidaridad Pensional (${fspPct}%): -${formatCOP(payroll.fsp)}`);
   }
-  lines.push(`Total deducciones: -${formatCOP(payroll.totalDeducciones)}`);
+  lines.push(
+    `Total deducciones: ${payroll.totalDeducciones > 0 ? `-${formatCOP(payroll.totalDeducciones)}` : formatCOP(0)}`
+  );
   lines.push('');
   lines.push(`NETO A PAGAR ESTIMADO: ${formatCOP(payroll.salarioTotal)}`);
+
+  const pilaMensual = employerSummary?.pilaMensual;
+  if (isPartTime && pilaMensual) {
+    lines.push('');
+    lines.push(
+      isCotizante51
+        ? `PLANILLA PILA MENSUAL (Cotizante 51 · ${payroll.partTimeBracket?.label || `${payroll.monthlyWorkedDays} días`}):`
+        : `PLANILLA PILA MENSUAL (Régimen Contributivo · IBC ${formatCOP(pilaMensual.ibc)}):`
+    );
+    lines.push(`- Trabajador/mes: ${formatCOP(pilaMensual.empleado.total)} (Salud ${formatCOP(pilaMensual.empleado.salud)}, Pensión ${formatCOP(pilaMensual.empleado.pension)})`);
+    lines.push(
+      `- Empleador/mes: ${formatCOP(pilaMensual.empleador.total)} (Pensión ${formatCOP(pilaMensual.empleador.pension)}, CCF ${formatCOP(pilaMensual.empleador.caja)}, ARL ${formatCOP(pilaMensual.empleador.arl)}${isCotizante51 ? ' s/ 1 SMMLV' : ''})`
+    );
+    lines.push(`- Total Planilla PILA/mes: ${formatCOP(pilaMensual.totalPila)}`);
+  }
 
   return lines.join('\n');
 }

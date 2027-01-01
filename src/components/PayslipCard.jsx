@@ -13,20 +13,40 @@ import {
 } from '../lib/payroll.js';
 import { useClipboardFeedback } from '../hooks/useClipboardFeedback.js';
 
-export default function PayslipCard({ payroll, startDate, endDate, days = [], onGetShareUrl }) {
+export default function PayslipCard({
+  payroll,
+  employerSummary = null,
+  startDate,
+  endDate,
+  days = [],
+  onGetShareUrl,
+}) {
   const { copied, copy: copySummary } = useClipboardFeedback(2000);
   const { copied: shared, copy: copyShareUrl } = useClipboardFeedback(2000);
 
   const periodMeta = PERIOD_META[normalizePeriodType(payroll.periodType)];
   const diasPeriodo = payroll.diasPeriodo ?? payroll.diasQuincena;
   const isTotalsMode = payroll.inputMode === 'totals';
+  const isPartTime = payroll.contractType === 'por_dias';
+  const isCotizante51 = isPartTime && payroll.socialSecurityScheme === 'cotizante51';
+  const isMonthly = payroll.periodType === 'mensual';
   const totalSurchargeHours = MANUAL_HOUR_KEYS.reduce(
     (sum, key) => sum + (payroll.sumTotalTipoHora[key] || 0),
     0
   );
+  const pilaMensual = employerSummary?.pilaMensual || null;
+
+  const contributivoReasonText =
+    payroll.contributivoReason === 'earns_smmlv_or_more'
+      ? 'El ingreso mensual proyectado iguala o supera 1 SMMLV, por lo que aplica cotización plena.'
+      : payroll.contributivoReason === 'no_subsidized_health'
+        ? 'Sin cobertura en Régimen Subsidiado (Sisbén) o beneficiario, aplica Régimen Contributivo pleno.'
+        : payroll.contributivoReason === 'full_month_days'
+          ? 'Con 30 días laborados en el mes no aplica cotización por semanas; corresponde mes completo.'
+          : null;
 
   function handleCopy() {
-    const summary = buildPlainTextSummary(payroll, startDate, endDate);
+    const summary = buildPlainTextSummary(payroll, startDate, endDate, employerSummary);
     copySummary(summary);
   }
 
@@ -47,7 +67,8 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
     >
       <div className="hidden print:block px-6 pt-5 pb-3 border-b border-slate-200">
         <p className="text-base font-extrabold text-slate-900">
-          Calculadora de Salario · Liquidación {periodMeta.label} · Colombia
+          Calculadora de Salario · Liquidación {periodMeta.label}
+          {isPartTime ? ' · Trabajo por días' : ''} · Colombia
         </p>
         <p className="text-xs text-slate-500">
           Desprendible estimado ({startDate} a {endDate}) · CST, Ley 2101 de 2021 y Ley 2466 de 2025
@@ -57,6 +78,7 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
       <div className="bg-slate-900 text-white px-6 py-5 print:bg-white print:text-slate-900 print:border-b print:border-slate-200">
         <p className="text-xs font-medium uppercase tracking-wider text-slate-400 print:text-slate-500">
           Neto a pagar estimado · {periodMeta.label}
+          {isPartTime ? ' (Por días)' : ''}
         </p>
         <p
           id="net-salary-display"
@@ -66,7 +88,17 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
           {formatCOP(payroll.salarioTotal)}
         </p>
         <p className="mt-2 text-xs text-slate-300 print:text-slate-600 tabular-nums">
-          Periodo: {startDate} a {endDate} · {diasPeriodo} días comerciales
+          {isPartTime ? (
+            <>
+              Periodo: {startDate} a {endDate} · {payroll.workedDaysInPeriod}{' '}
+              {payroll.workedDaysInPeriod === 1 ? 'día laborado' : 'días laborados'}
+              {!isMonthly ? ` · ${payroll.monthlyWorkedDays} d/mes PILA` : ''}
+            </>
+          ) : (
+            <>
+              Periodo: {startDate} a {endDate} · {diasPeriodo} días comerciales
+            </>
+          )}
         </p>
       </div>
 
@@ -86,7 +118,17 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
             )}
           </span>
           <span>
-            Valor hora: <strong className="text-slate-800 tabular-nums">{formatCOP(payroll.salaryHour)}</strong>
+            {isPartTime ? (
+              <>
+                Valor día:{' '}
+                <strong className="text-slate-800 tabular-nums">{formatCOP(payroll.dailySalary)}</strong>
+              </>
+            ) : (
+              <>
+                Valor hora:{' '}
+                <strong className="text-slate-800 tabular-nums">{formatCOP(payroll.salaryHour)}</strong>
+              </>
+            )}
           </span>
         </div>
 
@@ -98,8 +140,8 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
           <thead>
             <tr className="text-left text-xs font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-200">
               <th scope="col" className="pb-2">Concepto</th>
-              <th scope="col" className="pb-2 text-right">Cant.</th>
-              <th scope="col" className="pb-2 text-right">Valor</th>
+              <th scope="col" className="pb-2 pl-3 text-right">Cant.</th>
+              <th scope="col" className="pb-2 pl-3 text-right">Valor</th>
             </tr>
           </thead>
 
@@ -111,22 +153,40 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
             </tr>
 
             <tr>
-              <td className="py-2.5 text-slate-700">{periodMeta.basicLabel}</td>
-              <td className="py-2.5 text-right text-slate-500 tabular-nums whitespace-nowrap">
-                {payroll.diasBasicoOrdinario ?? diasPeriodo} días
+              <td className="py-2.5 text-slate-700">
+                {isPartTime ? 'Salario por días laborados' : periodMeta.basicLabel}
               </td>
-              <td className="py-2.5 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
+              <td className="py-2.5 pl-3 text-right text-slate-500 tabular-nums whitespace-nowrap">
+                {payroll.diasBasicoOrdinario ?? diasPeriodo}{' '}
+                {(payroll.diasBasicoOrdinario ?? diasPeriodo) === 1 ? 'día' : 'días'}
+              </td>
+              <td className="py-2.5 pl-3 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
                 {formatCOP(payroll.pagoDias)}
               </td>
             </tr>
 
+            {isPartTime && payroll.pagoDescansoDominical > 0 && (
+              <tr>
+                <td className="py-2.5 text-slate-700">
+                  Descanso dominical proporcional (+1/6)
+                </td>
+                <td className="py-2.5 pl-3 text-right text-slate-500 tabular-nums whitespace-nowrap">
+                  {payroll.ordinaryWorkedDaysInPeriod}{' '}
+                  {payroll.ordinaryWorkedDaysInPeriod === 1 ? 'día ord.' : 'días ord.'}
+                </td>
+                <td className="py-2.5 pl-3 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                  {formatCOP(payroll.pagoDescansoDominical)}
+                </td>
+              </tr>
+            )}
+
             {payroll.pagoIncapEps > 0 && (
               <tr>
                 <td className="py-2.5 text-slate-700">Incapacidad EPS (66,67%)</td>
-                <td className="py-2.5 text-right text-slate-500 tabular-nums whitespace-nowrap">
+                <td className="py-2.5 pl-3 text-right text-slate-500 tabular-nums whitespace-nowrap">
                   {payroll.novedades.incapacidadEps} días
                 </td>
-                <td className="py-2.5 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                <td className="py-2.5 pl-3 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
                   {formatCOP(payroll.pagoIncapEps)}
                 </td>
               </tr>
@@ -135,10 +195,10 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
             {payroll.pagoIncapArl > 0 && (
               <tr>
                 <td className="py-2.5 text-slate-700">Incapacidad ARL (100%)</td>
-                <td className="py-2.5 text-right text-slate-500 tabular-nums whitespace-nowrap">
+                <td className="py-2.5 pl-3 text-right text-slate-500 tabular-nums whitespace-nowrap">
                   {payroll.novedades.incapacidadArl} días
                 </td>
-                <td className="py-2.5 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                <td className="py-2.5 pl-3 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
                   {formatCOP(payroll.pagoIncapArl)}
                 </td>
               </tr>
@@ -147,10 +207,10 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
             {payroll.pagoVacaciones > 0 && (
               <tr>
                 <td className="py-2.5 text-slate-700">Vacaciones</td>
-                <td className="py-2.5 text-right text-slate-500 tabular-nums whitespace-nowrap">
+                <td className="py-2.5 pl-3 text-right text-slate-500 tabular-nums whitespace-nowrap">
                   {payroll.novedades.vacaciones} días
                 </td>
-                <td className="py-2.5 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                <td className="py-2.5 pl-3 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
                   {formatCOP(payroll.pagoVacaciones)}
                 </td>
               </tr>
@@ -162,10 +222,10 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
               return (
                 <tr key={key}>
                   <td className="py-2.5 text-slate-700">{label}</td>
-                  <td className="py-2.5 text-right text-slate-500 tabular-nums whitespace-nowrap">
+                  <td className="py-2.5 pl-3 text-right text-slate-500 tabular-nums whitespace-nowrap">
                     {formatHours(count)} h
                   </td>
-                  <td className="py-2.5 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                  <td className="py-2.5 pl-3 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
                     {formatCOP(payroll.pagoPorTipoHora[key])}
                   </td>
                 </tr>
@@ -177,10 +237,10 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
                 <td className="py-2.5 text-slate-700">
                   Ajuste compensatorio ({payroll.compensatorioMode === 'ocasional' ? 'Art. 180' : 'Art. 181'})
                 </td>
-                <td className="py-2.5 text-right text-rose-700 tabular-nums whitespace-nowrap">
+                <td className="py-2.5 pl-3 text-right text-rose-700 tabular-nums whitespace-nowrap">
                   -{formatHours(payroll.compensatorio)} h
                 </td>
-                <td className="py-2.5 text-right font-medium text-rose-700 tabular-nums whitespace-nowrap">
+                <td className="py-2.5 pl-3 text-right font-medium text-rose-700 tabular-nums whitespace-nowrap">
                   -{formatCOP(payroll.valorHorasCompensatorio)}
                 </td>
               </tr>
@@ -189,10 +249,11 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
             {payroll.pagoDiasTransporte > 0 && (
               <tr>
                 <td className="py-2.5 text-slate-700">Auxilio de transporte</td>
-                <td className="py-2.5 text-right text-slate-500 tabular-nums whitespace-nowrap">
-                  {payroll.diasTransporte ?? diasPeriodo} días
+                <td className="py-2.5 pl-3 text-right text-slate-500 tabular-nums whitespace-nowrap">
+                  {payroll.diasTransporte ?? diasPeriodo}{' '}
+                  {(payroll.diasTransporte ?? diasPeriodo) === 1 ? 'día' : 'días'}
                 </td>
-                <td className="py-2.5 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                <td className="py-2.5 pl-3 text-right font-medium text-slate-900 tabular-nums whitespace-nowrap">
                   {formatCOP(payroll.pagoDiasTransporte)}
                 </td>
               </tr>
@@ -202,7 +263,7 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
               <td colSpan={2} className="py-2.5 text-slate-800">
                 Total devengado (Bruto)
               </td>
-              <td className="py-2.5 text-right text-slate-900 tabular-nums whitespace-nowrap">
+              <td className="py-2.5 pl-3 text-right text-slate-900 tabular-nums whitespace-nowrap">
                 {formatCOP(payroll.totalDevengado)}
               </td>
             </tr>
@@ -210,40 +271,44 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
             <tr className="bg-slate-50/80">
               <th scope="colgroup" colSpan={3} className="text-left py-2 px-1 text-xs font-bold uppercase tracking-wider text-slate-600">
                 Deducciones (IBC {formatCOP(payroll.ibc)}
-                {payroll.ibcCapped ? ' · tope 25 SMMLV' : ''})
+                {payroll.ibcCapped ? ' · tope 25 SMMLV' : ''}
+                {isPartTime && !isMonthly ? ' · retención proporcional' : ''})
               </th>
             </tr>
 
             <tr>
               <td className="py-2.5 text-slate-700">
                 Salud
-                {payroll.is2027HealthReform && (payroll.saludRate ?? 0.04) > 0.04 && (
+                {isCotizante51 && (
+                  <span className="ml-1.5 text-[11px] text-slate-500">· Subsidiado / benef.</span>
+                )}
+                {!isCotizante51 && payroll.is2027HealthReform && (payroll.saludRate ?? 0.04) > 0.04 && (
                   <span className="ml-1.5 text-[11px] text-slate-400">· Ley Rescate 2027</span>
                 )}
               </td>
-              <td className="py-2.5 text-right text-slate-500 tabular-nums">
-                {Number(((payroll.saludRate ?? 0.04) * 100).toFixed(1))}%
+              <td className="py-2.5 pl-3 text-right text-slate-500 tabular-nums">
+                {isCotizante51 ? '0%' : `${Number(((payroll.saludRate ?? 0.04) * 100).toFixed(1))}%`}
               </td>
-              <td className="py-2.5 text-right font-medium text-rose-700 tabular-nums whitespace-nowrap">
-                -{formatCOP(payroll.salud)}
+              <td className="py-2.5 pl-3 text-right font-medium text-rose-700 tabular-nums whitespace-nowrap">
+                {payroll.salud > 0 ? `-${formatCOP(payroll.salud)}` : formatCOP(0)}
               </td>
             </tr>
 
             <tr>
               <td className="py-2.5 text-slate-700">Pensión</td>
-              <td className="py-2.5 text-right text-slate-500 tabular-nums">4%</td>
-              <td className="py-2.5 text-right font-medium text-rose-700 tabular-nums whitespace-nowrap">
-                -{formatCOP(payroll.pension)}
+              <td className="py-2.5 pl-3 text-right text-slate-500 tabular-nums">4%</td>
+              <td className="py-2.5 pl-3 text-right font-medium text-rose-700 tabular-nums whitespace-nowrap">
+                {payroll.pension > 0 ? `-${formatCOP(payroll.pension)}` : formatCOP(0)}
               </td>
             </tr>
 
             {payroll.fsp > 0 && (
               <tr>
                 <td className="py-2.5 text-slate-700">Fondo de Solidaridad Pensional</td>
-                <td className="py-2.5 text-right text-slate-500 tabular-nums">
+                <td className="py-2.5 pl-3 text-right text-slate-500 tabular-nums">
                   {Number((payroll.fspRate * 100).toFixed(1))}%
                 </td>
-                <td className="py-2.5 text-right font-medium text-rose-700 tabular-nums whitespace-nowrap">
+                <td className="py-2.5 pl-3 text-right font-medium text-rose-700 tabular-nums whitespace-nowrap">
                   -{formatCOP(payroll.fsp)}
                 </td>
               </tr>
@@ -253,12 +318,137 @@ export default function PayslipCard({ payroll, startDate, endDate, days = [], on
               <td colSpan={2} className="py-2.5 text-slate-800">
                 Total deducciones
               </td>
-              <td className="py-2.5 text-right text-rose-700 tabular-nums whitespace-nowrap">
-                -{formatCOP(payroll.totalDeducciones)}
+              <td className="py-2.5 pl-3 text-right text-rose-700 tabular-nums whitespace-nowrap">
+                {payroll.totalDeducciones > 0 ? `-${formatCOP(payroll.totalDeducciones)}` : formatCOP(0)}
               </td>
             </tr>
           </tbody>
         </table>
+
+        {isPartTime && (
+          <div
+            id="monthly-pila-card"
+            className="mt-5 rounded-xl border border-sky-200/90 bg-sky-50/50 p-4 text-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-sky-950">
+                Seguridad social mensual (Planilla PILA)
+              </h3>
+              <span
+                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                  payroll.socialSecurityScheme === 'cotizante51'
+                    ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                    : payroll.socialSecurityScheme === 'contributivo'
+                      ? 'bg-amber-50 text-amber-900 border-amber-200'
+                      : 'bg-slate-100 text-slate-600 border-slate-200'
+                }`}
+              >
+                {payroll.socialSecurityScheme === 'cotizante51'
+                  ? 'Cotizante 51 · Por semanas'
+                  : payroll.socialSecurityScheme === 'contributivo'
+                    ? 'Régimen Contributivo'
+                    : 'Sin días laborados'}
+              </span>
+            </div>
+
+            {payroll.socialSecurityScheme === 'none' || !pilaMensual ? (
+              <p className="text-slate-600">
+                Marca al menos un día trabajado (o ingresa días trabajados al mes) para estimar la Planilla PILA mensual.
+              </p>
+            ) : (
+              <>
+                <p className="text-sky-950/90 leading-relaxed mb-3">
+                  {isCotizante51 && payroll.partTimeBracket ? (
+                    <>
+                      <strong>{payroll.monthlyWorkedDays} días/mes</strong> → {payroll.partTimeBracket.label}.{' '}
+                      IBC Pensión/CCF: <strong className="tabular-nums">{formatCOP(pilaMensual.ibc)}</strong> ·{' '}
+                      IBC ARL: <strong className="tabular-nums">{formatCOP(pilaMensual.arlIbc)}</strong> (1 SMMLV completo, Decreto 1072/2015).
+                    </>
+                  ) : (
+                    <>
+                      {contributivoReasonText}{' '}
+                      IBC mensual: <strong className="tabular-nums">{formatCOP(pilaMensual.ibc)}</strong>
+                      {payroll.monthlyPila?.ibcFlooredToSmmlv ? ' (piso legal 1 SMMLV)' : ''}.
+                    </>
+                  )}
+                </p>
+
+                <table className="w-full text-xs tabular-nums">
+                  <thead>
+                    <tr className="text-left text-[11px] font-semibold text-sky-900/70 border-b border-sky-200/80">
+                      <th scope="col" className="pb-1.5">Aporte mensual</th>
+                      <th scope="col" className="pb-1.5 text-right">Trabajador</th>
+                      <th scope="col" className="pb-1.5 text-right">Empleador</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-sky-200/60">
+                    <tr>
+                      <td className="py-1.5 text-slate-700">
+                        Salud {isCotizante51 ? '(Subsidiado / benef.)' : ''}
+                      </td>
+                      <td className="py-1.5 text-right text-slate-700">{formatCOP(pilaMensual.empleado.salud)}</td>
+                      <td className="py-1.5 text-right text-slate-700">{formatCOP(pilaMensual.empleador.salud)}</td>
+                    </tr>
+                    <tr>
+                      <td className="py-1.5 text-slate-700">Pensión (4% / 12%)</td>
+                      <td className="py-1.5 text-right text-slate-700">{formatCOP(pilaMensual.empleado.pension)}</td>
+                      <td className="py-1.5 text-right text-slate-700">{formatCOP(pilaMensual.empleador.pension)}</td>
+                    </tr>
+                    {pilaMensual.empleado.fsp > 0 && (
+                      <tr>
+                        <td className="py-1.5 text-slate-700">FSP</td>
+                        <td className="py-1.5 text-right text-slate-700">{formatCOP(pilaMensual.empleado.fsp)}</td>
+                        <td className="py-1.5 text-right text-slate-500">—</td>
+                      </tr>
+                    )}
+                    <tr>
+                      <td className="py-1.5 text-slate-700">Caja de compensación (4%)</td>
+                      <td className="py-1.5 text-right text-slate-500">—</td>
+                      <td className="py-1.5 text-right text-slate-700">{formatCOP(pilaMensual.empleador.caja)}</td>
+                    </tr>
+                    <tr>
+                      <td className="py-1.5 text-slate-700">
+                        ARL ({Number(((employerSummary?.arlRate ?? 0.00522) * 100).toFixed(3)).toString().replace('.', ',')}%)
+                      </td>
+                      <td className="py-1.5 text-right text-slate-500">—</td>
+                      <td className="py-1.5 text-right text-slate-700">{formatCOP(pilaMensual.empleador.arl)}</td>
+                    </tr>
+                    {(pilaMensual.empleador.sena > 0 || pilaMensual.empleador.icbf > 0) && (
+                      <>
+                        <tr>
+                          <td className="py-1.5 text-slate-700">SENA</td>
+                          <td className="py-1.5 text-right text-slate-500">—</td>
+                          <td className="py-1.5 text-right text-slate-700">{formatCOP(pilaMensual.empleador.sena)}</td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 text-slate-700">ICBF</td>
+                          <td className="py-1.5 text-right text-slate-500">—</td>
+                          <td className="py-1.5 text-right text-slate-700">{formatCOP(pilaMensual.empleador.icbf)}</td>
+                        </tr>
+                      </>
+                    )}
+                    <tr className="font-bold text-slate-900">
+                      <td className="pt-2">Totales mensuales</td>
+                      <td className="pt-2 text-right">{formatCOP(pilaMensual.empleado.total)}</td>
+                      <td className="pt-2 text-right">{formatCOP(pilaMensual.empleador.total)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <div className="mt-2.5 flex items-center justify-between rounded-lg bg-white border border-sky-200/80 px-3 py-2 font-bold text-sky-950">
+                  <span>Total Planilla PILA / mes</span>
+                  <span className="tabular-nums">{formatCOP(pilaMensual.totalPila)}</span>
+                </div>
+
+                {!isMonthly && (
+                  <p className="mt-2 text-[11px] text-sky-900/80">
+                    La planilla se paga una vez al mes. En el desprendible {periodMeta.label.toLowerCase()} de arriba ya se descontó la retención proporcional del trabajador ({formatCOP(payroll.totalDeducciones)}).
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        )}
 
         {!isTotalsMode && workedDays.length > 0 && (
           <div className={`hidden print:block ${compactPrint ? 'mt-4 pt-3' : 'mt-6 pt-4'} border-t border-slate-200`}>

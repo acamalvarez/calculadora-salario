@@ -6,9 +6,24 @@ import {
   formatCOP,
   formatHours,
   getInitialPeriodDate,
+  getPeriodMonthlyFactor,
+  normalizeContractType,
   normalizePeriodType,
 } from '../lib/payroll.js';
 import CurrencyInput from './ui/CurrencyInput.jsx';
+
+const CONTRACT_OPTIONS = [
+  {
+    key: 'tiempo_completo',
+    label: 'Tiempo completo',
+    detail: 'Salario mensual fijo',
+  },
+  {
+    key: 'por_dias',
+    label: 'Trabajo por días',
+    detail: 'Tiempo parcial · Cotizante 51',
+  },
+];
 
 function QuickChip({ id, active, onClick, children }) {
   return (
@@ -31,9 +46,19 @@ function QuickChip({ id, active, onClick, children }) {
 export default function SalaryConfig({
   periodType = 'quincenal',
   inputMode = 'daily',
+  contractType = 'tiempo_completo',
+  dailySalary = '',
+  includeProportionalSundayRest = true,
+  hasSubsidizedOrBeneficiaryHealth = true,
+  monthlyWorkedDaysOverride = '',
   salaryMonth,
   auxilioTransporte,
   startDate,
+  onContractTypeChange,
+  onDailySalaryChange,
+  onIncludeProportionalSundayRestChange,
+  onHasSubsidizedOrBeneficiaryHealthChange,
+  onMonthlyWorkedDaysOverrideChange,
   onPeriodTypeChange,
   onSalaryChange,
   onAuxilioChange,
@@ -46,11 +71,17 @@ export default function SalaryConfig({
   payroll,
 }) {
   const safePeriodType = normalizePeriodType(periodType || payroll.periodType);
+  const safeContractType = normalizeContractType(contractType || payroll.contractType);
+  const isPartTime = safeContractType === 'por_dias';
   const periodMeta = PERIOD_META[safePeriodType];
   const diasPeriodo = payroll.diasPeriodo ?? payroll.diasQuincena ?? periodMeta.defaultCommercialDays;
   const parsedSalary = Number(salaryMonth) || 0;
+  const parsedAuxilio = Number(auxilioTransporte) || 0;
   const smmlvRatio = payroll.smmlv > 0 && parsedSalary > 0 ? parsedSalary / payroll.smmlv : 0;
   const periodBaseEstimate = parsedSalary > 0 ? (parsedSalary / 30) * diasPeriodo : 0;
+  const minDailyRounded = Math.round((payroll.minDailyLegal ?? payroll.smmlv / 30) || 0);
+  const auxilioDailyEstimate = parsedAuxilio > 0 ? parsedAuxilio / 30 : 0;
+  const periodMonthlyFactor = getPeriodMonthlyFactor(safePeriodType);
 
   const parsedStart = startDate ? convertInputDate(startDate) : new Date();
   const startDay = parsedStart.getDate();
@@ -72,7 +103,9 @@ export default function SalaryConfig({
             1. Datos base y periodo
           </h2>
           <p className="text-sm text-slate-500">
-            {periodMeta.choosePrompt}
+            {isPartTime
+              ? 'Ingresa el valor por día laborado y la frecuencia para liquidar pago y PILA mensual.'
+              : periodMeta.choosePrompt}
           </p>
         </div>
         <button
@@ -81,40 +114,199 @@ export default function SalaryConfig({
           onClick={onApplySmmlv}
           className="text-xs font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200/80 rounded-lg px-3 py-1.5 transition-colors cursor-pointer"
         >
-          Usar SMMLV {payroll.legalValuesYear}
+          {isPartTime
+            ? `Usar mínimo diario ${payroll.legalValuesYear}`
+            : `Usar SMMLV ${payroll.legalValuesYear}`}
         </button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-        <CurrencyInput
-          id="salaryMonth"
-          name="salaryMonth"
-          label="Salario básico mensual (COP)"
-          labelEnd={
-            smmlvRatio > 0 ? (
-              <span className="text-[11px] font-medium text-slate-500 tabular-nums whitespace-nowrap">
-                ≈ {smmlvRatio.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} SMMLV
-              </span>
-            ) : null
-          }
-          value={salaryMonth}
-          onChange={onSalaryChange}
-          placeholder={payroll.smmlv}
-          size="md"
-          enterKeyHint="next"
-        />
+      {onContractTypeChange && (
+        <fieldset className="border-0 p-0 m-0 mb-4">
+          <legend className="text-sm font-medium text-slate-700 mb-1.5">
+            Modalidad de contratación
+          </legend>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1.5 border border-slate-200/80">
+            {CONTRACT_OPTIONS.map((option) => {
+              const isSelected = safeContractType === option.key;
+              const radioId = `contract-${option.key}`;
+              return (
+                <div key={option.key} className="relative">
+                  <input
+                    id={radioId}
+                    type="radio"
+                    name="contractType"
+                    value={option.key}
+                    checked={isSelected}
+                    onChange={() => onContractTypeChange(option.key)}
+                    className="peer sr-only"
+                  />
+                  <label
+                    htmlFor={radioId}
+                    className={`flex flex-col rounded-lg px-3 py-2 cursor-pointer select-none transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-sky-700 peer-focus-visible:outline-offset-1 ${
+                      isSelected
+                        ? 'bg-white text-sky-900 shadow-xs border border-slate-200/80'
+                        : 'text-slate-600 hover:text-slate-900 border border-transparent'
+                    }`}
+                  >
+                    <span className="text-sm font-semibold leading-tight">{option.label}</span>
+                    <span className="text-[11px] font-normal text-slate-500 leading-tight mt-0.5">
+                      {option.detail}
+                    </span>
+                  </label>
+                </div>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
 
-        <CurrencyInput
-          id="auxilioTransporte"
-          name="auxilioTransporte"
-          label="Auxilio de transporte mensual (COP)"
-          value={auxilioTransporte}
-          onChange={onAuxilioChange}
-          placeholder={payroll.auxilioTransporteLegal}
-          size="md"
-          enterKeyHint="done"
-        />
-      </div>
+      {isPartTime ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+            <CurrencyInput
+              id="dailySalary"
+              name="dailySalary"
+              label="Salario diario pactado (COP/día)"
+              labelEnd={
+                <span className="text-[11px] font-medium text-slate-500 tabular-nums whitespace-nowrap">
+                  Mín. {formatCOP(minDailyRounded)}/día
+                </span>
+              }
+              value={dailySalary}
+              onChange={onDailySalaryChange}
+              placeholder={minDailyRounded}
+              size="md"
+              enterKeyHint="next"
+            />
+
+            <CurrencyInput
+              id="auxilioTransporte"
+              name="auxilioTransporte"
+              label="Auxilio de transporte mensual (COP)"
+              labelEnd={
+                auxilioDailyEstimate > 0 ? (
+                  <span className="text-[11px] font-medium text-slate-500 tabular-nums whitespace-nowrap">
+                    ≈ {formatCOP(auxilioDailyEstimate)}/día
+                  </span>
+                ) : null
+              }
+              value={auxilioTransporte}
+              onChange={onAuxilioChange}
+              placeholder={payroll.auxilioTransporteLegal}
+              size="md"
+              enterKeyHint="done"
+            />
+          </div>
+
+          {payroll.belowMinDailyWage && (
+            <div
+              role="status"
+              id="daily-salary-warning"
+              className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"
+            >
+              <p>
+                Aviso: El valor diario ({formatCOP(payroll.dailySalary)}) está por debajo del mínimo legal ({formatCOP(minDailyRounded)}/día en {payroll.legalValuesYear}).
+              </p>
+              <button
+                type="button"
+                onClick={onApplySmmlv}
+                className="shrink-0 font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200/80 border border-amber-300/80 rounded-md px-2.5 py-1 transition-colors cursor-pointer"
+              >
+                Usar mínimo diario
+              </button>
+            </div>
+          )}
+
+          {parsedAuxilio > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+              <span>
+                El auxilio se paga solo por los días efectivamente laborados (Decreto 1258 de 1959).
+              </span>
+              <button
+                type="button"
+                id="btn-auxilio-zero-part-time"
+                onClick={() => onAuxilioChange('0')}
+                className="font-semibold text-sky-700 hover:text-sky-900 underline cursor-pointer whitespace-nowrap"
+              >
+                Poner en $0 (interna / no aplica)
+              </button>
+            </div>
+          )}
+
+          <div className="space-y-2.5 rounded-xl bg-slate-50 border border-slate-200/70 p-3.5">
+            <label
+              htmlFor="includeProportionalSundayRest"
+              className="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer select-none"
+            >
+              <input
+                id="includeProportionalSundayRest"
+                name="includeProportionalSundayRest"
+                type="checkbox"
+                checked={includeProportionalSundayRest}
+                onChange={(e) => onIncludeProportionalSundayRestChange?.(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-sky-700 focus-visible:outline-2 focus-visible:outline-sky-700 focus-visible:outline-offset-2"
+              />
+              <span>
+                Incluir descanso dominical proporcional{' '}
+                <span className="text-xs text-slate-500">
+                  (+1/6 por día ordinario laborado, CST Art. 173 num. 5)
+                </span>
+              </span>
+            </label>
+
+            <label
+              htmlFor="hasSubsidizedOrBeneficiaryHealth"
+              className="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer select-none"
+            >
+              <input
+                id="hasSubsidizedOrBeneficiaryHealth"
+                name="hasSubsidizedOrBeneficiaryHealth"
+                type="checkbox"
+                checked={hasSubsidizedOrBeneficiaryHealth}
+                onChange={(e) => onHasSubsidizedOrBeneficiaryHealthChange?.(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-sky-700 focus-visible:outline-2 focus-visible:outline-sky-700 focus-visible:outline-offset-2"
+              />
+              <span>
+                Salud en Régimen Subsidiado (Sisbén) o beneficiario{' '}
+                <span className="text-xs text-slate-500">
+                  (habilita cotización por semanas · Cotizante 51)
+                </span>
+              </span>
+            </label>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+          <CurrencyInput
+            id="salaryMonth"
+            name="salaryMonth"
+            label="Salario básico mensual (COP)"
+            labelEnd={
+              smmlvRatio > 0 ? (
+                <span className="text-[11px] font-medium text-slate-500 tabular-nums whitespace-nowrap">
+                  ≈ {smmlvRatio.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} SMMLV
+                </span>
+              ) : null
+            }
+            value={salaryMonth}
+            onChange={onSalaryChange}
+            placeholder={payroll.smmlv}
+            size="md"
+            enterKeyHint="next"
+          />
+
+          <CurrencyInput
+            id="auxilioTransporte"
+            name="auxilioTransporte"
+            label="Auxilio de transporte mensual (COP)"
+            value={auxilioTransporte}
+            onChange={onAuxilioChange}
+            placeholder={payroll.auxilioTransporteLegal}
+            size="md"
+            enterKeyHint="done"
+          />
+        </div>
+      )}
 
       {payroll.exceedsTwoSmmlv && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
@@ -139,8 +331,9 @@ export default function SalaryConfig({
                 Frecuencia de pago
               </legend>
               <span className="text-[11px] font-medium text-slate-500 tabular-nums">
-                {diasPeriodo} días comerciales
-                {periodBaseEstimate > 0 ? ` · base ${formatCOP(periodBaseEstimate)}` : ''}
+                {isPartTime
+                  ? `${payroll.workedDaysInPeriod} ${payroll.workedDaysInPeriod === 1 ? 'día laborado' : 'días laborados'}`
+                  : `${diasPeriodo} días comerciales${periodBaseEstimate > 0 ? ` · base ${formatCOP(periodBaseEstimate)}` : ''}`}
               </span>
             </div>
             <div className="grid grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200/80">
@@ -174,6 +367,60 @@ export default function SalaryConfig({
               })}
             </div>
           </fieldset>
+        )}
+
+        {isPartTime && safePeriodType !== 'mensual' && onMonthlyWorkedDaysOverrideChange && (
+          <div className="mb-3.5 rounded-xl bg-sky-50/70 border border-sky-200/80 p-3.5">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="flex-1 min-w-[200px]">
+                <label
+                  htmlFor="monthlyWorkedDaysOverride"
+                  className="block text-xs font-semibold text-sky-950 mb-1"
+                >
+                  Días trabajados al mes (para Planilla PILA)
+                </label>
+                <p id="monthly-pila-days-hint" className="text-[11px] text-sky-900/80 leading-snug">
+                  {payroll.monthlyWorkedDaysIsOverride
+                    ? `Valor manual activo. Proyección automática: ${payroll.workedDaysInPeriod} × ${periodMonthlyFactor} = ${payroll.monthlyWorkedDaysProjected} días/mes.`
+                    : `Proyección automática: ${payroll.workedDaysInPeriod} ${payroll.workedDaysInPeriod === 1 ? 'día' : 'días'} × ${periodMonthlyFactor} = ${payroll.monthlyWorkedDaysProjected} días/mes (editable).`}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  id="monthlyWorkedDaysOverride"
+                  name="monthlyWorkedDaysOverride"
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                  max="30"
+                  step="1"
+                  aria-describedby="monthly-pila-days-hint"
+                  placeholder={String(payroll.monthlyWorkedDaysProjected)}
+                  value={monthlyWorkedDaysOverride}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    if (raw === '') {
+                      onMonthlyWorkedDaysOverrideChange('');
+                      return;
+                    }
+                    const clamped = Math.max(0, Math.min(30, Math.floor(Number(raw) || 0)));
+                    onMonthlyWorkedDaysOverrideChange(String(clamped));
+                  }}
+                  className="w-20 rounded-xl border border-sky-300 bg-white px-3 py-2 text-base sm:text-sm font-semibold text-slate-900 tabular-nums focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none"
+                />
+                {payroll.monthlyWorkedDaysIsOverride && (
+                  <button
+                    type="button"
+                    id="btn-reset-monthly-days"
+                    onClick={() => onMonthlyWorkedDaysOverrideChange('')}
+                    className="rounded-xl border border-sky-300 bg-white hover:bg-sky-100 px-2.5 py-2 text-xs font-semibold text-sky-900 transition-colors cursor-pointer"
+                  >
+                    Auto
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
         )}
 
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">

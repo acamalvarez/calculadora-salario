@@ -82,6 +82,7 @@ export function calculateBenefitsAndEmployerCost(
   const baseVacaciones = Math.max(
     0,
     (payroll.pagoDias || 0) +
+      (payroll.pagoDescansoDominical || 0) +
       (payroll.pagoVacaciones || 0) +
       (payroll.pagoPorTipoHora?.recargo_nocturno || 0)
   );
@@ -90,6 +91,173 @@ export function calculateBenefitsAndEmployerCost(
   const interesesCesantias = cesantias * 0.12;
   const vacaciones = baseVacaciones / 24;
   const totalPrestaciones = prima + cesantias + interesesCesantias + vacaciones;
+
+  if (payroll.contractType === 'por_dias') {
+    const ratio = Number.isFinite(payroll.periodPilaRatio) ? payroll.periodPilaRatio : 1;
+    const monthlyPila = payroll.monthlyPila;
+
+    if (payroll.socialSecurityScheme === 'none' || !monthlyPila) {
+      return {
+        arlRiskClass: safeRisk,
+        arlRate,
+        appliesExoneration: true,
+        exonerationMode: 'cotizante51',
+        exonerationThresholdSmmlv: is2027Reform ? 3 : 10,
+        employerExcessIbc: 0,
+        is2027HealthReform: is2027Reform,
+        prestaciones: {
+          prima,
+          cesantias,
+          interesesCesantias,
+          vacaciones,
+          total: totalPrestaciones,
+        },
+        aportesEmpleador: {
+          salud: 0,
+          pension: 0,
+          arl: 0,
+          caja: 0,
+          sena: 0,
+          icbf: 0,
+          total: 0,
+        },
+        pilaMensual: null,
+        costoTotalEmpresa: totalDevengado + totalPrestaciones,
+      };
+    }
+
+    if (payroll.socialSecurityScheme === 'cotizante51') {
+      const mPension = monthlyPila.ibc * EMPLOYER_FIXED_RATES.pension;
+      const mCaja = monthlyPila.ibc * EMPLOYER_FIXED_RATES.caja;
+      // ARL del Cotizante 51 siempre se cotiza sobre 30 días y 1 SMMLV completo (Decreto 1072/2015 Art. 2.2.1.6.4.5)
+      const mArl = monthlyPila.arlIbc * arlRate;
+      const mTotal = mPension + mCaja + mArl;
+
+      const saludEmpleador = 0;
+      const pensionEmpleador = mPension * ratio;
+      const arl = mArl * ratio;
+      const caja = mCaja * ratio;
+      const sena = 0;
+      const icbf = 0;
+      const totalAportesEmpleador = mTotal * ratio;
+
+      return {
+        arlRiskClass: safeRisk,
+        arlRate,
+        appliesExoneration: true,
+        exonerationMode: 'cotizante51',
+        exonerationThresholdSmmlv: is2027Reform ? 3 : 10,
+        employerExcessIbc: 0,
+        is2027HealthReform: is2027Reform,
+        prestaciones: {
+          prima,
+          cesantias,
+          interesesCesantias,
+          vacaciones,
+          total: totalPrestaciones,
+        },
+        aportesEmpleador: {
+          salud: saludEmpleador,
+          pension: pensionEmpleador,
+          arl,
+          caja,
+          sena,
+          icbf,
+          total: totalAportesEmpleador,
+        },
+        pilaMensual: {
+          ibc: monthlyPila.ibc,
+          arlIbc: monthlyPila.arlIbc,
+          empleador: {
+            salud: 0,
+            pension: mPension,
+            arl: mArl,
+            caja: mCaja,
+            sena: 0,
+            icbf: 0,
+            total: mTotal,
+          },
+          empleado: {
+            salud: monthlyPila.salud,
+            pension: monthlyPila.pension,
+            fsp: monthlyPila.fsp,
+            total: monthlyPila.totalDeducciones,
+          },
+          totalPila: mTotal + monthlyPila.totalDeducciones,
+        },
+        costoTotalEmpresa: totalDevengado + totalAportesEmpleador + totalPrestaciones,
+      };
+    }
+
+    // Fallback: Régimen Contributivo (mensualizado con piso de 1 SMMLV)
+    const {
+      appliesExoneration,
+      exonerationMode,
+      employerExcessIbc,
+      saludEmpleador: mSalud,
+      sena: mSena,
+      icbf: mIcbf,
+    } = calculateEmployerExonerableContributions({
+      ibc: monthlyPila.ibc,
+      monthlyIbc: monthlyPila.ibc,
+      smmlv,
+      exonerated,
+      is2027Reform,
+      diasCotizados: 30,
+    });
+    const mPension = monthlyPila.ibc * EMPLOYER_FIXED_RATES.pension;
+    const mArl = monthlyPila.arlIbc * arlRate;
+    const mCaja = monthlyPila.ibc * EMPLOYER_FIXED_RATES.caja;
+    const mTotal = mSalud + mPension + mArl + mCaja + mSena + mIcbf;
+    const totalAportesEmpleador = mTotal * ratio;
+
+    return {
+      arlRiskClass: safeRisk,
+      arlRate,
+      appliesExoneration,
+      exonerationMode,
+      exonerationThresholdSmmlv: is2027Reform ? 3 : 10,
+      employerExcessIbc: employerExcessIbc * ratio,
+      is2027HealthReform: is2027Reform,
+      prestaciones: {
+        prima,
+        cesantias,
+        interesesCesantias,
+        vacaciones,
+        total: totalPrestaciones,
+      },
+      aportesEmpleador: {
+        salud: mSalud * ratio,
+        pension: mPension * ratio,
+        arl: mArl * ratio,
+        caja: mCaja * ratio,
+        sena: mSena * ratio,
+        icbf: mIcbf * ratio,
+        total: totalAportesEmpleador,
+      },
+      pilaMensual: {
+        ibc: monthlyPila.ibc,
+        arlIbc: monthlyPila.arlIbc,
+        empleador: {
+          salud: mSalud,
+          pension: mPension,
+          arl: mArl,
+          caja: mCaja,
+          sena: mSena,
+          icbf: mIcbf,
+          total: mTotal,
+        },
+        empleado: {
+          salud: monthlyPila.salud,
+          pension: monthlyPila.pension,
+          fsp: monthlyPila.fsp,
+          total: monthlyPila.totalDeducciones,
+        },
+        totalPila: mTotal + monthlyPila.totalDeducciones,
+      },
+      costoTotalEmpresa: totalDevengado + totalAportesEmpleador + totalPrestaciones,
+    };
+  }
 
   const diasCotizados = payroll.diasCotizados ?? payroll.diasPeriodo ?? payroll.diasQuincena ?? 30;
   const {
@@ -139,6 +307,7 @@ export function calculateBenefitsAndEmployerCost(
       icbf,
       total: totalAportesEmpleador,
     },
+    pilaMensual: null,
     costoTotalEmpresa,
   };
 }
