@@ -107,6 +107,35 @@
   }
 }
 
+.guide-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(56rem, calc(100vw - 1rem));
+  max-width: min(56rem, calc(100vw - 1rem));
+  max-height: 92dvh;
+  margin: auto;
+  border-radius: 1rem;
+}
+
+@media (min-width: 640px) {
+  .guide-dialog[open] {
+    width: min(56rem, calc(100vw - 2rem));
+    max-width: min(56rem, calc(100vw - 2rem));
+    max-height: 88dvh;
+  }
+}
+
+.guide-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.guide-dialog::backdrop {
+  background: rgb(15 23 42 / 0.45);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 @media print {
   body {
     background: #ffffff !important;

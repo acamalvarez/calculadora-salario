@@ -33,7 +33,7 @@ export default function CompensatorioSection({
             <strong className="text-slate-700">{formatHours(totalHorasDominicales)} h</strong>.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <label htmlFor="compensatorioMode" className="sr-only">
             Tipo de descanso compensatorio
           </label>
@@ -41,7 +41,7 @@ export default function CompensatorioSection({
             id="compensatorioMode"
             value={compensatorioMode}
             onChange={(e) => onCompensatorioModeChange(e.target.value)}
-            className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs sm:text-sm text-slate-800 focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none"
+            className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs sm:text-sm text-slate-800 focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none"
           >
             <option value="habitual">Habitual (Art. 181 · conserva recargo)</option>
             <option value="ocasional">Ocasional (Art. 180 · reemplaza recargo)</option>
@@ -56,7 +56,7 @@ export default function CompensatorioSection({
             aria-invalid={Boolean(compensatorioError)}
             aria-describedby={compensatorioError ? 'compensatorio-error' : undefined}
             onChange={(e) => onCompensatorioChange(e.target.value)}
-            className="w-24 sm:w-24 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none"
+            className="w-20 sm:w-24 shrink-0 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-sky-600 focus:ring-2 focus:ring-sky-600/20 focus:outline-none"
           />
         </div>
       </div>

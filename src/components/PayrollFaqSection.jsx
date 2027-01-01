@@ -94,7 +94,7 @@ export default function PayrollFaqSection({ onOpenGuide }) {
               Preguntas frecuentes sobre normas laborales en Colombia
             </h2>
             <p className="text-sm text-slate-500">
-              Referencia legal (2015–2027) detrás de los cálculos. ¿Buscas aprender a usar la app? Consulta la pestaña <strong className="text-slate-700">Cómo usar</strong>.
+              Referencia legal (2015–2027) detrás de los cálculos. ¿Buscas aprender a usar la app? Abre la guía <strong className="text-slate-700">Cómo usar</strong>.
             </p>
           </div>
         </div>
