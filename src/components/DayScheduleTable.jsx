@@ -10,6 +10,7 @@ import {
   normalizePeriodType,
 } from '../lib/payroll.js';
 import DayRow from './DayRow.jsx';
+import SurchargeLegend from './guide/SurchargeLegend.jsx';
 
 const SHORT_RANGE_FORMATTER = new Intl.DateTimeFormat('es-CO', {
   day: 'numeric',
@@ -44,6 +45,7 @@ export default function DayScheduleTable({
   onSwitchToPartTime,
   overtimeDailyExceeded = [],
   overtimeWeeklyExceeded = [],
+  payroll = null,
   children,
 }) {
   const safePeriodType = normalizePeriodType(periodType);
@@ -177,6 +179,22 @@ export default function DayScheduleTable({
           </button>
         )}
       </div>
+
+      <details
+        id="schedule-surcharge-legend"
+        className="no-print disclosure-card mb-4 rounded-xl border border-slate-200/80 bg-slate-50/60 overflow-hidden group"
+      >
+        <summary className="list-none flex items-center gap-1.5 px-3 py-2 cursor-pointer select-none text-xs font-semibold text-slate-700 hover:text-sky-800 hover:bg-slate-100/70 transition-colors focus-visible:outline-2 focus-visible:outline-sky-700 focus-visible:outline-offset-[-2px]">
+          <ChevronRight
+            className="w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-200 group-open:rotate-90"
+            aria-hidden="true"
+          />
+          <span>Ver significado de siglas (RN, HED, HEN, DD, DN…)</span>
+        </summary>
+        <div className="px-3 pb-3 pt-2 border-t border-slate-200/60 bg-white">
+          <SurchargeLegend payroll={payroll} compact />
+        </div>
+      </details>
 
       {showPartTimeHint && (
         <div

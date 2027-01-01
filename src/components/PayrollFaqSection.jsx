@@ -1,4 +1,5 @@
-import { ChevronRight, BookOpen } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronRight, BookOpen, Scale } from 'lucide-react';
 
 export const PAYROLL_FAQ_ITEMS = [
   {
@@ -51,39 +52,101 @@ export const PAYROLL_FAQ_ITEMS = [
   },
 ];
 
-export default function PayrollFaqSection() {
+export default function PayrollFaqSection({ onOpenGuide }) {
+  const [openIds, setOpenIds] = useState(() => new Set());
+  const allOpen =
+    PAYROLL_FAQ_ITEMS.length > 0 &&
+    PAYROLL_FAQ_ITEMS.every((item) => openIds.has(item.id));
+
+  function handleToggleAll() {
+    if (allOpen) {
+      setOpenIds(new Set());
+    } else {
+      setOpenIds(new Set(PAYROLL_FAQ_ITEMS.map((item) => item.id)));
+    }
+  }
+
+  function handleItemToggle(id, isOpen) {
+    setOpenIds((prev) => {
+      if (prev.has(id) === isOpen) return prev;
+      const next = new Set(prev);
+      if (isOpen) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+      return next;
+    });
+  }
+
   return (
     <section
       aria-labelledby="faq-heading"
       className="no-print mt-10 bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 sm:p-6"
     >
-      <div className="flex items-start gap-3 mb-4">
-        <div className="w-9 h-9 rounded-xl bg-sky-50 text-sky-700 border border-sky-200/70 flex items-center justify-center shrink-0">
-          <BookOpen className="w-4 h-4" aria-hidden="true" />
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-sky-50 text-sky-700 border border-sky-200/70 flex items-center justify-center shrink-0">
+            <Scale className="w-4 h-4" aria-hidden="true" />
+          </div>
+          <div>
+            <h2 id="faq-heading" className="text-lg font-bold text-slate-900 tracking-tight">
+              Preguntas frecuentes sobre normas laborales en Colombia
+            </h2>
+            <p className="text-sm text-slate-500">
+              Referencia legal (2015–2027) detrás de los cálculos. ¿Buscas aprender a usar la app? Consulta la pestaña <strong className="text-slate-700">Cómo usar</strong>.
+            </p>
+          </div>
         </div>
-        <div>
-          <h2 id="faq-heading" className="text-lg font-bold text-slate-900 tracking-tight">
-            Guía rápida y preguntas frecuentes sobre nómina en Colombia
-          </h2>
-          <p className="text-sm text-slate-500">
-            Referencia práctica de las reglas laborales vigentes (2015–2027) aplicadas en la calculadora y el optimizador de turnos.
-          </p>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenGuide && (
+            <button
+              type="button"
+              id="btn-faq-open-guide"
+              onClick={onOpenGuide}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 px-3 py-1.5 text-xs font-semibold text-sky-800 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-sky-700 focus-visible:outline-offset-2"
+            >
+              <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Ver guía paso a paso (Cómo usar)</span>
+            </button>
+          )}
+          <button
+            type="button"
+            id="btn-toggle-all-faq"
+            aria-expanded={allOpen}
+            onClick={handleToggleAll}
+            className="rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-sky-700 focus-visible:outline-offset-2"
+          >
+            {allOpen ? 'Contraer todo' : 'Expandir todo'}
+          </button>
         </div>
       </div>
 
       <div className="divide-y divide-slate-100 border-t border-slate-100">
-        {PAYROLL_FAQ_ITEMS.map((item) => (
-          <details key={item.id} id={item.id} className="disclosure-card group py-3">
-            <summary className="list-none flex items-center justify-between gap-3 cursor-pointer select-none text-sm font-semibold text-slate-800 hover:text-sky-800 transition-colors focus-visible:outline-2 focus-visible:outline-sky-700 focus-visible:outline-offset-2 rounded-lg py-0.5">
-              <span>{item.question}</span>
-              <ChevronRight
-                className="w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200 group-open:rotate-90"
-                aria-hidden="true"
-              />
-            </summary>
-            <p className="mt-2 pr-6 text-sm leading-relaxed text-slate-600">{item.answer}</p>
-          </details>
-        ))}
+        {PAYROLL_FAQ_ITEMS.map((item) => {
+          const isOpen = openIds.has(item.id);
+          return (
+            <details
+              key={item.id}
+              id={item.id}
+              open={isOpen}
+              onToggle={(e) => handleItemToggle(item.id, e.currentTarget.open)}
+              className="disclosure-card group py-3"
+            >
+              <summary className="list-none flex items-center gap-2 cursor-pointer select-none text-sm font-semibold text-slate-800 hover:text-sky-800 transition-colors focus-visible:outline-2 focus-visible:outline-sky-700 focus-visible:outline-offset-2 rounded-lg py-0.5">
+                <ChevronRight
+                  className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200 ${
+                    isOpen ? 'rotate-90' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{item.question}</span>
+              </summary>
+              <p className="mt-2 pl-6 text-sm leading-relaxed text-slate-600">{item.answer}</p>
+            </details>
+          );
+        })}
       </div>
     </section>
   );

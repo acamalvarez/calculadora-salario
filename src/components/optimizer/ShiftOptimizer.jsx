@@ -30,6 +30,8 @@ export default function ShiftOptimizer({
   exonerated: controlledExonerated,
   onExoneratedChange,
   onApplyScenarioB,
+  presetRequest = null,
+  onOpenGuide,
 }) {
   const [yearMonth, setYearMonth] = useState(() => normalizeYearMonth(null, startDate || new Date()));
   const [headcount, setHeadcount] = useState('1');
@@ -37,7 +39,18 @@ export default function ShiftOptimizer({
   const [localExonerated, setLocalExonerated] = useState(true);
   const [scenarioA, setScenarioA] = useState(() => createScenarioFromPattern('l_s_6x8_legacy'));
   const [scenarioB, setScenarioB] = useState(() => createScenarioFromPattern('l_s_6x7'));
+  const [appliedPresetNonce, setAppliedPresetNonce] = useState(null);
   const { copied, copy: copyComparison } = useClipboardFeedback(2200);
+
+  if (presetRequest && presetRequest.nonce !== appliedPresetNonce) {
+    setAppliedPresetNonce(presetRequest.nonce);
+    if (presetRequest.patternA) {
+      setScenarioA(createScenarioFromPattern(presetRequest.patternA));
+    }
+    if (presetRequest.patternB) {
+      setScenarioB(createScenarioFromPattern(presetRequest.patternB));
+    }
+  }
 
   const arlRiskClass =
     controlledArlRiskClass !== undefined ? controlledArlRiskClass : localArlRiskClass;
@@ -174,6 +187,7 @@ export default function ShiftOptimizer({
         onQuickComparison={handleQuickComparison}
         onSwapScenarios={handleSwapScenarios}
         simA={simA}
+        onOpenGuide={onOpenGuide}
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

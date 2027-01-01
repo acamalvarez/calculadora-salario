@@ -10,22 +10,13 @@ import {
   formatHours,
   getNetWorkedHours,
 } from '../lib/payroll.js';
+import { SURCHARGE_BADGE_META } from '../lib/guideContent.js';
 
 const WEEKDAY_FORMATTER = new Intl.DateTimeFormat('es-CO', {
   weekday: 'short',
   day: 'numeric',
   month: 'short',
 });
-
-const SURCHARGE_PILLS = [
-  { key: 'recargo_nocturno', short: 'RN', title: 'Recargo nocturno', cls: 'bg-indigo-50 text-indigo-800 border-indigo-200/80' },
-  { key: 'extra_diurna', short: 'HED', title: 'Hora extra diurna', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200/80' },
-  { key: 'extra_nocturna', short: 'HEN', title: 'Hora extra nocturna', cls: 'bg-purple-50 text-purple-800 border-purple-200/80' },
-  { key: 'dominical_diurna', short: 'DD', title: 'Dominical / festivo diurno', cls: 'bg-amber-50 text-amber-900 border-amber-200/80' },
-  { key: 'dominical_nocturna', short: 'DN', title: 'Dominical / festivo nocturno', cls: 'bg-orange-50 text-orange-900 border-orange-200/80' },
-  { key: 'extra_dominical_diurna', short: 'HEDD', title: 'Extra dominical diurna', cls: 'bg-rose-50 text-rose-800 border-rose-200/80' },
-  { key: 'extra_dominical_nocturna', short: 'HEDN', title: 'Extra dominical nocturna', cls: 'bg-rose-100 text-rose-900 border-rose-300/80' },
-];
 
 function formatShortDay(dateStr) {
   const dateObj = convertInputDate(dateStr);
@@ -52,7 +43,7 @@ const DayRow = memo(function DayRow({
   const isWorked = day.worked !== false;
   const isMandatoryRest = day.isMandatoryRestDay ?? day.isSunday;
   const activePills = breakdown
-    ? SURCHARGE_PILLS.filter((pill) => (breakdown.hoursByType[pill.key] || 0) > 0)
+    ? SURCHARGE_BADGE_META.filter((pill) => (breakdown.hoursByType[pill.key] || 0) > 0)
     : [];
   const rowBg = day.isRestDay
     ? 'bg-amber-50/50'

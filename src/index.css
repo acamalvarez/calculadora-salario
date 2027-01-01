@@ -66,6 +66,47 @@
   border-radius: 9999px;
 }
 
+.help-tip-popover {
+  inline-size: min(20rem, calc(100vw - 2rem));
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.75rem;
+  border: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  color: #475569;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  text-align: left;
+  box-shadow: 0 12px 28px -8px rgb(15 23 42 / 0.18), 0 4px 10px -4px rgb(15 23 42 / 0.08);
+  z-index: 50;
+}
+
+.help-tip-popover:is(:popover-open, .\:popover-open) {
+  display: block;
+}
+
+.help-tip-popover-fallback {
+  position: fixed;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  transform: translate(-50%, -50%);
+}
+
+@supports (position-area: block-start) {
+  .help-tip-popover {
+    inset: auto;
+    margin: 0;
+    margin-block: 0.4rem;
+    position-area: block-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+@supports not (position-area: block-start) {
+  .help-tip-popover::backdrop {
+    background: rgb(15 23 42 / 0.18);
+  }
+}
+
 @media print {
   body {
     background: #ffffff !important;
