@@ -113,7 +113,7 @@ export function buildPlainTextSummary(payroll, startDate, endDate, employerSumma
   lines.push(`Total devengado: ${formatCOP(payroll.totalDevengado)}`);
   lines.push('');
   lines.push(
-    `DEDUCCIONES${payroll.ibcCapped ? ' (IBC tope 25 SMMLV)' : ''}${isPartTime && payroll.periodType !== 'mensual' ? ' (retención proporcional)' : ''}:`
+    `DEDUCCIONES${payroll.ibcFloored && !isPartTime ? ' (IBC piso 1 SMMLV)' : ''}${payroll.ibcCapped ? ' (IBC tope 25 SMMLV)' : ''}${isPartTime && payroll.periodType !== 'mensual' ? ' (retención proporcional)' : ''}:`
   );
   if (isCotizante51) {
     lines.push(`- Salud (0% · Subsidiado/benef.): ${formatCOP(0)}`);
@@ -142,9 +142,32 @@ export function buildPlainTextSummary(payroll, startDate, endDate, employerSumma
         ? `PLANILLA PILA MENSUAL (Cotizante 51 · ${payroll.partTimeBracket?.label || `${payroll.monthlyWorkedDays} días`}):`
         : `PLANILLA PILA MENSUAL (Régimen Contributivo · IBC ${formatCOP(pilaMensual.ibc)}):`
     );
-    lines.push(`- Trabajador/mes: ${formatCOP(pilaMensual.empleado.total)} (Salud ${formatCOP(pilaMensual.empleado.salud)}, Pensión ${formatCOP(pilaMensual.empleado.pension)})`);
+    const empParts = [
+      `Salud ${formatCOP(pilaMensual.empleado.salud)}`,
+      `Pensión ${formatCOP(pilaMensual.empleado.pension)}`,
+    ];
+    if (pilaMensual.empleado.fsp > 0) {
+      empParts.push(`FSP ${formatCOP(pilaMensual.empleado.fsp)}`);
+    }
+    lines.push(`- Trabajador/mes: ${formatCOP(pilaMensual.empleado.total)} (${empParts.join(', ')})`);
+
+    const emprParts = [];
+    if (pilaMensual.empleador.salud > 0) {
+      emprParts.push(`Salud ${formatCOP(pilaMensual.empleador.salud)}`);
+    }
+    emprParts.push(
+      `Pensión ${formatCOP(pilaMensual.empleador.pension)}`,
+      `CCF ${formatCOP(pilaMensual.empleador.caja)}`,
+      `ARL ${formatCOP(pilaMensual.empleador.arl)}${isCotizante51 ? ' s/ 1 SMMLV' : ''}`
+    );
+    if (pilaMensual.empleador.sena > 0) {
+      emprParts.push(`SENA ${formatCOP(pilaMensual.empleador.sena)}`);
+    }
+    if (pilaMensual.empleador.icbf > 0) {
+      emprParts.push(`ICBF ${formatCOP(pilaMensual.empleador.icbf)}`);
+    }
     lines.push(
-      `- Empleador/mes: ${formatCOP(pilaMensual.empleador.total)} (Pensión ${formatCOP(pilaMensual.empleador.pension)}, CCF ${formatCOP(pilaMensual.empleador.caja)}, ARL ${formatCOP(pilaMensual.empleador.arl)}${isCotizante51 ? ' s/ 1 SMMLV' : ''})`
+      `- Empleador/mes: ${formatCOP(pilaMensual.empleador.total)} (${emprParts.join(', ')})`
     );
     lines.push(`- Total Planilla PILA/mes: ${formatCOP(pilaMensual.totalPila)}`);
   }

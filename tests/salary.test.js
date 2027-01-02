@@ -444,10 +444,14 @@ test('FSP progressive brackets and 25 SMMLV IBC cap apply accurately', () => {
   assert.equal(getFspRate(3.9 * SMMLV_2026, SMMLV_2026), 0);
   assert.equal(getFspRate(4 * SMMLV_2026, SMMLV_2026), 0.01);
   assert.equal(getFspRate(16 * SMMLV_2026, SMMLV_2026), 0.012);
-  assert.equal(getFspRate(17 * SMMLV_2026, SMMLV_2026), 0.014);
-  assert.equal(getFspRate(18 * SMMLV_2026, SMMLV_2026), 0.016);
-  assert.equal(getFspRate(19 * SMMLV_2026, SMMLV_2026), 0.018);
-  assert.equal(getFspRate(20 * SMMLV_2026, SMMLV_2026), 0.02);
+  assert.equal(getFspRate(17 * SMMLV_2026, SMMLV_2026), 0.012);
+  assert.equal(getFspRate(17.01 * SMMLV_2026, SMMLV_2026), 0.014);
+  assert.equal(getFspRate(18 * SMMLV_2026, SMMLV_2026), 0.014);
+  assert.equal(getFspRate(18.01 * SMMLV_2026, SMMLV_2026), 0.016);
+  assert.equal(getFspRate(19 * SMMLV_2026, SMMLV_2026), 0.016);
+  assert.equal(getFspRate(19.01 * SMMLV_2026, SMMLV_2026), 0.018);
+  assert.equal(getFspRate(20 * SMMLV_2026, SMMLV_2026), 0.018);
+  assert.equal(getFspRate(20.01 * SMMLV_2026, SMMLV_2026), 0.02);
 
   const days = buildInitialDays('2026-08-01', { skipSundaysAndHolidays: true, startHour: 6 });
 

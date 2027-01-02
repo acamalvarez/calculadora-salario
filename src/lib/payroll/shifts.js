@@ -3,9 +3,10 @@ import {
   convertInputDate,
   esDiaDescansoObligatorio,
   getHolidayName,
+  getIsoWeekKey,
   normalizeRestDayOfWeek,
 } from './calendar.js';
-import { esHoraNocturna, getHorasOrdinariasDia } from './legalRules.js';
+import { esHoraNocturna, getHorasOrdinariasDia, getHorasSemanales } from './legalRules.js';
 import { buildPeriodDates, normalizePeriodType } from './periods.js';
 
 export const SLOT_MINUTES = 30;
@@ -151,6 +152,17 @@ export function isOvertimeType(tipo) {
   );
 }
 
+function getDefaultPresetHoursForDate(dateObj, workWeekDays) {
+  const daily = getHorasOrdinariasDia(dateObj, workWeekDays, false);
+  if (workWeekDays === 6 && dateObj.getDay() === 6) {
+    const weekly = getHorasSemanales(dateObj);
+    if (6 * daily > weekly) {
+      return Math.max(0, roundToHalf(weekly - 5 * daily));
+    }
+  }
+  return daily;
+}
+
 export function buildInitialDays(
   startDateStr,
   {
@@ -181,7 +193,9 @@ export function buildInitialDays(
       (skipSundaysAndHolidays && isRestDay) || (skipSaturdays && isSaturday);
 
     const defaultWorkedHours =
-      numHours !== null ? Math.max(0, roundToHalf(numHours)) : getHorasOrdinariasDia(dateObj, workWeekDays);
+      numHours !== null
+        ? Math.max(0, roundToHalf(numHours))
+        : getDefaultPresetHoursForDate(dateObj, workWeekDays);
 
     const resolvedEndHour =
       endHour !== null && endHour !== undefined
@@ -295,7 +309,12 @@ export function applyRotational2x2x2(days) {
 export function buildDaysForPreset(
   startDate,
   activePreset,
-  { periodType = 'quincenal', skipRestDays, skipSaturdays, mandatoryRestDayOfWeek = 0 } = {}
+  {
+    periodType = 'quincenal',
+    skipRestDays = true,
+    skipSaturdays = false,
+    mandatoryRestDayOfWeek = 0,
+  } = {}
 ) {
   const safePeriodType = normalizePeriodType(periodType);
   const safeRestDay = normalizeRestDayOfWeek(mandatoryRestDayOfWeek);
@@ -359,7 +378,7 @@ export function applyPresetToDays(days, preset, { skipRestDays = true, skipSatur
 
   return days.map((day) => {
     const dateObj = convertInputDate(day.date);
-    const defaultHours = getHorasOrdinariasDia(dateObj, nextWorkWeekDays, false);
+    const defaultHours = getDefaultPresetHoursForDate(dateObj, nextWorkWeekDays);
     const startHour = preset.startHour;
     const lunchHours = preset.lunchHours ?? 0;
     const endHour =
@@ -409,7 +428,7 @@ export function toggleSaturdays(
 
   return days.map((day) => {
     const dateObj = convertInputDate(day.date);
-    const defaultHours = getHorasOrdinariasDia(dateObj, nextWorkWeekDays, false);
+    const defaultHours = getDefaultPresetHoursForDate(dateObj, nextWorkWeekDays);
 
     let worked = day.worked;
     if (day.isSaturday) {
@@ -481,23 +500,51 @@ export function applyPartTimeDaysPerWeek(
   const safeEnd = normalizeHalfHour(endHour, 17);
   const safeLunch = Math.max(0, roundToHalf(lunchHours));
 
-  // Track which ISO weeks already got days and handle holiday collisions in a short week
+  // Group days by ISO week and substitute target-weekday holiday collisions within each week
   const selectedIndexes = new Set();
+  const weekGroups = new Map();
   days.forEach((day, idx) => {
+    const weekKey = getIsoWeekKey(convertInputDate(day.date));
+    if (!weekGroups.has(weekKey)) {
+      weekGroups.set(weekKey, []);
+    }
+    weekGroups.get(weekKey).push(idx);
     if (targetWeekdays.includes(day.dayOfWeek) && !day.holidayName) {
       selectedIndexes.add(idx);
     }
   });
 
+  for (const weekIndexes of weekGroups.values()) {
+    let remainingReplacements = weekIndexes.filter(
+      (idx) => targetWeekdays.includes(days[idx].dayOfWeek) && Boolean(days[idx].holidayName)
+    ).length;
+
+    if (remainingReplacements <= 0) continue;
+
+    for (const idx of weekIndexes) {
+      if (remainingReplacements <= 0) break;
+      if (!days[idx].isRestDay && !days[idx].isSaturday && !selectedIndexes.has(idx)) {
+        selectedIndexes.add(idx);
+        remainingReplacements -= 1;
+      }
+    }
+    for (const idx of weekIndexes) {
+      if (remainingReplacements <= 0) break;
+      if (!days[idx].isRestDay && !selectedIndexes.has(idx)) {
+        selectedIndexes.add(idx);
+        remainingReplacements -= 1;
+      }
+    }
+  }
+
   if (days.length > 0 && days.length <= 7 && selectedIndexes.size < safeDaysPerWeek) {
-    // Prefer target weekday even if holiday, then next non-rest weekday, then any remaining day
     for (let i = 0; i < days.length && selectedIndexes.size < safeDaysPerWeek; i++) {
-      if (targetWeekdays.includes(days[i].dayOfWeek) && !selectedIndexes.has(i)) {
+      if (!days[i].isRestDay && !selectedIndexes.has(i)) {
         selectedIndexes.add(i);
       }
     }
     for (let i = 0; i < days.length && selectedIndexes.size < safeDaysPerWeek; i++) {
-      if (!days[i].isRestDay && !selectedIndexes.has(i)) {
+      if (targetWeekdays.includes(days[i].dayOfWeek) && !selectedIndexes.has(i)) {
         selectedIndexes.add(i);
       }
     }

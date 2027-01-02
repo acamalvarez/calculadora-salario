@@ -45,7 +45,8 @@ function normalizeEmployerSettings(state) {
   const rawRisk = state?.arlRiskClass;
   const arlRiskClass = ARL_RISK_RATES[rawRisk] ? Number(rawRisk) : 1;
   const exonerated = state?.exonerated !== undefined ? Boolean(state.exonerated) : true;
-  return { arlRiskClass, exonerated };
+  const forceExtralegalAuxilio = Boolean(state?.forceExtralegalAuxilio);
+  return { arlRiskClass, exonerated, forceExtralegalAuxilio };
 }
 
 function toManualHourInputMap(raw) {
@@ -103,6 +104,7 @@ function resolveInitialState() {
       manualHours: { ...EMPTY_MANUAL_HOURS },
       salaryMonth: String(initialLegal.smmlv),
       auxilioTransporte: String(initialLegal.auxilioTransporte),
+      forceExtralegalAuxilio: false,
       startDate: initialDate,
       skipRestDays: true,
       skipSaturdays: false,
@@ -157,6 +159,9 @@ export function usePayrollCalculator() {
   const [manualHours, setManualHours] = useState(() => toManualHourInputMap(initial.manualHours));
   const [salaryMonth, setSalaryMonth] = useState(initial.salaryMonth);
   const [auxilioTransporte, setAuxilioTransporte] = useState(initial.auxilioTransporte);
+  const [forceExtralegalAuxilio, setForceExtralegalAuxilio] = useState(
+    Boolean(initial.forceExtralegalAuxilio)
+  );
   const [startDate, setStartDate] = useState(initial.startDate);
   const [skipRestDays, setSkipRestDays] = useState(initial.skipRestDays);
   const [skipSaturdays, setSkipSaturdays] = useState(initial.skipSaturdays);
@@ -194,6 +199,7 @@ export function usePayrollCalculator() {
       manualHours: normalizedManualHours,
       salaryMonth,
       auxilioTransporte,
+      forceExtralegalAuxilio,
       startDate,
       skipRestDays,
       skipSaturdays,
@@ -234,6 +240,7 @@ export function usePayrollCalculator() {
     normalizedManualHours,
     salaryMonth,
     auxilioTransporte,
+    forceExtralegalAuxilio,
     startDate,
     skipRestDays,
     skipSaturdays,
@@ -268,6 +275,7 @@ export function usePayrollCalculator() {
       flexibleSchedule: skipSaturdays && flexibleSchedule,
       mandatoryRestDayOfWeek,
       novedades,
+      forceExtralegalAuxilio,
     });
   }, [
     salaryMonth,
@@ -288,6 +296,7 @@ export function usePayrollCalculator() {
     flexibleSchedule,
     mandatoryRestDayOfWeek,
     novedades,
+    forceExtralegalAuxilio,
   ]);
 
   const payroll = useMemo(() => {
@@ -312,6 +321,7 @@ export function usePayrollCalculator() {
       flexibleSchedule: skipSaturdays && flexibleSchedule,
       mandatoryRestDayOfWeek,
       novedades,
+      forceExtralegalAuxilio,
     });
   }, [
     inputMode,
@@ -335,6 +345,7 @@ export function usePayrollCalculator() {
     flexibleSchedule,
     mandatoryRestDayOfWeek,
     novedades,
+    forceExtralegalAuxilio,
   ]);
 
   const employerSummary = useMemo(
@@ -437,13 +448,11 @@ export function usePayrollCalculator() {
   }
 
   function handleApplyPartTimePreset(daysPerWeek) {
+    const next = applyPartTimeDaysPerWeek(days, daysPerWeek);
     setPartTimeDaysPerWeek(daysPerWeek);
     setMonthlyWorkedDaysOverride('');
-    setDays((prev) => {
-      const next = applyPartTimeDaysPerWeek(prev, daysPerWeek);
-      setManualWorkedDays(String(countWorkedDays(next)));
-      return next;
-    });
+    setDays(next);
+    setManualWorkedDays(String(countWorkedDays(next)));
   }
 
   function handlePeriodTypeChange(nextRawPeriod) {
@@ -626,6 +635,7 @@ export function usePayrollCalculator() {
       manualHours: normalizedManualHours,
       salaryMonth,
       auxilioTransporte,
+      forceExtralegalAuxilio,
       startDate,
       activePreset,
       skipRestDays,
@@ -635,6 +645,8 @@ export function usePayrollCalculator() {
       compensatorio,
       compensatorioMode,
       novedades,
+      arlRiskClass,
+      exonerated,
       days,
     });
     const base =
@@ -674,7 +686,8 @@ export function usePayrollCalculator() {
     setFlexibleSchedule(applied.flexibleSchedule);
     setMandatoryRestDayOfWeek(applied.mandatoryRestDayOfWeek);
     setDays(applied.days);
-    setCompensatorio('0');
+    setCompensatorio(applied.compensatorio > 0 ? formatHours(applied.compensatorio) : '0');
+    setCompensatorioMode(applied.compensatorioMode || 'habitual');
     setNovedades({ ...EMPTY_NOVEDADES });
   }
 
@@ -706,6 +719,7 @@ export function usePayrollCalculator() {
     );
     setSalaryMonth(snapshot.salaryMonth);
     setAuxilioTransporte(snapshot.auxilioTransporte);
+    setForceExtralegalAuxilio(Boolean(snapshot.forceExtralegalAuxilio));
     setStartDate(snapshot.startDate);
     setSkipRestDays(Boolean(snapshot.skipRestDays));
     setSkipSaturdays(Boolean(snapshot.skipSaturdays));
@@ -735,6 +749,7 @@ export function usePayrollCalculator() {
         manualHours: { ...manualHours },
         salaryMonth,
         auxilioTransporte,
+        forceExtralegalAuxilio,
         startDate,
         skipRestDays,
         skipSaturdays,
@@ -768,7 +783,11 @@ export function usePayrollCalculator() {
   const ordinaryHoursPerDay =
     contractType === 'por_dias'
       ? 8
-      : getHorasOrdinariasDia(convertInputDate(startDate), workWeekDays, false);
+      : getHorasOrdinariasDia(
+          convertInputDate(startDate),
+          workWeekDays,
+          skipSaturdays && flexibleSchedule
+        );
 
   return {
     periodType,
@@ -784,6 +803,7 @@ export function usePayrollCalculator() {
     hasDailyExtraHours,
     salaryMonth,
     auxilioTransporte,
+    forceExtralegalAuxilio,
     startDate,
     endDate,
     skipRestDays,
@@ -809,6 +829,7 @@ export function usePayrollCalculator() {
     setMonthlyWorkedDaysOverride,
     setManualWorkedDays,
     setAuxilioTransporte,
+    setForceExtralegalAuxilio,
     setFlexibleSchedule,
     setCompensatorio,
     setCompensatorioMode,

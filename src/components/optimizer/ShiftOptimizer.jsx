@@ -20,8 +20,10 @@ import ComparisonResults from './ComparisonResults.jsx';
 export default function ShiftOptimizer({
   salaryMonth,
   auxilioTransporte,
+  forceExtralegalAuxilio = false,
   onSalaryChange,
   onAuxilioChange,
+  onForceExtralegalAuxilioChange,
   startDate,
   periodType,
   days,
@@ -29,6 +31,8 @@ export default function ShiftOptimizer({
   skipSaturdays,
   flexibleSchedule,
   mandatoryRestDayOfWeek,
+  compensatorio = '0',
+  compensatorioMode = 'habitual',
   arlRiskClass: controlledArlRiskClass,
   onArlRiskClassChange,
   exonerated: controlledExonerated,
@@ -83,6 +87,8 @@ export default function ShiftOptimizer({
       skipSaturdays,
       flexibleSchedule,
       mandatoryRestDayOfWeek,
+      compensatorio,
+      compensatorioMode,
     }),
     [
       days,
@@ -92,6 +98,8 @@ export default function ShiftOptimizer({
       skipSaturdays,
       flexibleSchedule,
       mandatoryRestDayOfWeek,
+      compensatorio,
+      compensatorioMode,
     ]
   );
 
@@ -101,6 +109,7 @@ export default function ShiftOptimizer({
         yearMonth,
         salaryMonth: numericSalary,
         auxilioTransporteMonth: numericAuxilio,
+        forceExtralegalAuxilio,
         scenario: scenarioA,
         currentContext,
         arlRiskClass,
@@ -111,6 +120,7 @@ export default function ShiftOptimizer({
       yearMonth,
       numericSalary,
       numericAuxilio,
+      forceExtralegalAuxilio,
       scenarioA,
       currentContext,
       arlRiskClass,
@@ -125,6 +135,7 @@ export default function ShiftOptimizer({
         yearMonth,
         salaryMonth: numericSalary,
         auxilioTransporteMonth: numericAuxilio,
+        forceExtralegalAuxilio,
         scenario: scenarioB,
         currentContext,
         arlRiskClass,
@@ -135,6 +146,7 @@ export default function ShiftOptimizer({
       yearMonth,
       numericSalary,
       numericAuxilio,
+      forceExtralegalAuxilio,
       scenarioB,
       currentContext,
       arlRiskClass,
@@ -191,8 +203,10 @@ export default function ShiftOptimizer({
       <OptimizerAssumptions
         salaryMonth={salaryMonth}
         auxilioTransporte={auxilioTransporte}
+        forceExtralegalAuxilio={forceExtralegalAuxilio}
         onSalaryChange={onSalaryChange}
         onAuxilioChange={onAuxilioChange}
+        onForceExtralegalAuxilioChange={onForceExtralegalAuxilioChange}
         numericSalary={numericSalary}
         smmlvRatio={smmlvRatio}
         yearMonth={yearMonth}

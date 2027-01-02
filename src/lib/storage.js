@@ -1,5 +1,9 @@
 import { convertDate, normalizeRestDayOfWeek } from './payroll/calendar.js';
-import { normalizeContractType, syncLegalWagesForYearChange } from './payroll/legalRules.js';
+import {
+  ARL_RISK_RATES,
+  normalizeContractType,
+  syncLegalWagesForYearChange,
+} from './payroll/legalRules.js';
 import {
   getInitialPeriodDate,
   getLegalValuesForPeriod,
@@ -94,6 +98,9 @@ export function serializeStateToParams(state) {
   if (state.auxilioTransporte !== undefined && state.auxilioTransporte !== '') {
     params.set('a', String(state.auxilioTransporte));
   }
+  if (state.forceExtralegalAuxilio === true) {
+    params.set('xa', '1');
+  }
   if (state.startDate) params.set('d', state.startDate);
 
   if (safeInputMode === 'totals') {
@@ -133,6 +140,14 @@ export function serializeStateToParams(state) {
   ];
   if (novTuple.some((n) => n > 0)) {
     params.set('n', novTuple.join(':'));
+  }
+
+  const rawArl = Number(state.arlRiskClass);
+  if (ARL_RISK_RATES[rawArl] && rawArl !== 1) {
+    params.set('arl', String(rawArl));
+  }
+  if (state.exonerated === false) {
+    params.set('ex', '0');
   }
 
   if (safeInputMode === 'daily' && Array.isArray(state.days) && state.startDate) {
@@ -212,6 +227,11 @@ export function deserializeStateFromParams(searchStr) {
     vacaciones: novParts[3] || 0,
   };
 
+  const rawArl = Number(params.get('arl'));
+  const arlRiskClass = ARL_RISK_RATES[rawArl] ? rawArl : 1;
+  const exonerated = params.get('ex') !== '0';
+  const forceExtralegalAuxilio = params.get('xa') === '1';
+
   return {
     periodType,
     inputMode,
@@ -224,6 +244,7 @@ export function deserializeStateFromParams(searchStr) {
     manualHours,
     salaryMonth: params.get('s') ?? '',
     auxilioTransporte: params.get('a') ?? '0',
+    forceExtralegalAuxilio,
     startDate: dateParam,
     activePreset,
     skipRestDays,
@@ -233,6 +254,8 @@ export function deserializeStateFromParams(searchStr) {
     compensatorio: params.get('c') ?? '0',
     compensatorioMode: params.get('cm') === 'ocasional' ? 'ocasional' : 'habitual',
     novedades,
+    arlRiskClass,
+    exonerated,
     days,
   };
 }
@@ -299,6 +322,7 @@ export function loadStateFromStorage(storage = null) {
         parsed.manualWorkedDays !== undefined && parsed.manualWorkedDays !== null
           ? String(parsed.manualWorkedDays)
           : '',
+      forceExtralegalAuxilio: Boolean(parsed.forceExtralegalAuxilio),
       manualHours: normalizeManualHours(parsed.manualHours),
       mandatoryRestDayOfWeek: normalizeRestDayOfWeek(parsed.mandatoryRestDayOfWeek ?? 0),
       novedades: { ...EMPTY_NOVEDADES, ...(parsed.novedades || {}) },
@@ -306,6 +330,48 @@ export function loadStateFromStorage(storage = null) {
   } catch {
     return null;
   }
+}
+
+function projectCustomPartTimeWeekdays(baseDays, sourceDays, skipRestDays) {
+  const workedTemplates = new Map();
+  let workedHolidaySample = null;
+  for (const day of sourceDays) {
+    if (day.worked === false || getNetWorkedHours(day) <= 0) continue;
+    if (day.holidayName && workedHolidaySample === null) {
+      workedHolidaySample = day;
+      continue;
+    }
+    if (!workedTemplates.has(day.dayOfWeek)) {
+      workedTemplates.set(day.dayOfWeek, day);
+    }
+  }
+  for (const day of sourceDays) {
+    if (day.worked === false || getNetWorkedHours(day) <= 0) continue;
+    if (!workedTemplates.has(day.dayOfWeek)) {
+      workedTemplates.set(day.dayOfWeek, day);
+    }
+  }
+
+  const projected = clearAllDays(baseDays).map((day) => {
+    if (day.holidayName && skipRestDays && !workedHolidaySample) {
+      return day;
+    }
+    const tpl = workedTemplates.get(day.dayOfWeek);
+    if (!tpl) return day;
+    const updated = {
+      ...day,
+      worked: true,
+      startHour: normalizeHalfHour(tpl.startHour, 8),
+      endHour: normalizeHalfHour(tpl.endHour, 17),
+      lunchHours: Math.max(0, roundToHalf(Number(tpl.lunchHours) || 0)),
+    };
+    return { ...updated, numHours: getNetWorkedHours(updated) };
+  });
+
+  if (projected.some((d) => d.worked && getNetWorkedHours(d) > 0)) {
+    return projected;
+  }
+  return applyPartTimeDaysPerWeek(baseDays, 1);
 }
 
 export function reconcileStoredStateForDate(storedState, today = new Date()) {
@@ -356,11 +422,18 @@ export function reconcileStoredStateForDate(storedState, today = new Date()) {
       skipSaturdays,
       mandatoryRestDayOfWeek,
     });
-    const shouldApplyPreset = Boolean(storedState.partTimeDaysPerWeek) || hadWorkedDays;
-    const resolvedDaysPerWeek = storedState.partTimeDaysPerWeek || (hadWorkedDays ? 1 : null);
-    nextDays = shouldApplyPreset
-      ? applyPartTimeDaysPerWeek(baseDays, storedState.partTimeDaysPerWeek || 1)
-      : clearAllDays(baseDays);
+    const resolvedDaysPerWeek = [1, 2, 3].includes(Number(storedState.partTimeDaysPerWeek))
+      ? Number(storedState.partTimeDaysPerWeek)
+      : null;
+
+    if (resolvedDaysPerWeek) {
+      nextDays = applyPartTimeDaysPerWeek(baseDays, resolvedDaysPerWeek);
+    } else if (hadWorkedDays) {
+      nextDays = projectCustomPartTimeWeekdays(baseDays, storedState.days, skipRestDays);
+    } else {
+      nextDays = clearAllDays(baseDays);
+    }
+
     const workedCount = nextDays.filter((d) => d.worked !== false && getNetWorkedHours(d) > 0).length;
     partTimeUpdates = {
       partTimeDaysPerWeek: resolvedDaysPerWeek,
