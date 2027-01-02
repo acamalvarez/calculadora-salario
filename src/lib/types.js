@@ -142,6 +142,7 @@
  * @property {string | null} compensatorioError
  * @property {number} baseSalarial
  * @property {number} ibc
+ * @property {boolean} ibcFloored
  * @property {boolean} ibcCapped
  * @property {number} monthlyEquivalentIbc
  * @property {number} totalDevengado
@@ -161,6 +162,8 @@
  * @property {boolean} belowMinMonthlyWage
  * @property {boolean} crossesYearBoundary
  * @property {boolean} exceedsTwoSmmlv
+ * @property {boolean} forceExtralegalAuxilio
+ * @property {boolean} auxilioAutoDropped
  * @property {Array<{ date: string, hours: number }>} overtimeDailyExceeded
  * @property {Array<{ weekStart: string, hours: number }>} overtimeWeeklyExceeded
  * @property {{ hours: number, limit: number } | null} overtimePeriodExceeded
@@ -220,7 +223,7 @@
  * @property {number} benefitsAndContributions
  * @property {number} saludRate
  * @property {number} fspRate
- * @property {'full' | 'marginal_2027' | 'none'} exonerationMode
+ * @property {'full' | 'marginal_2027' | 'none' | 'cotizante51'} exonerationMode
  * @property {number} employerExcessIbc
  * @property {boolean} is2027HealthReform
  * @property {boolean} hasOvertimeCapWarning

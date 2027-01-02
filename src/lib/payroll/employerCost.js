@@ -11,10 +11,12 @@ const EMPLOYER_FIXED_RATES = { pension: 0.12, caja: 0.04 };
 function calculateEmployerExonerableContributions({
   ibc,
   monthlyIbc,
+  parafiscalesIbc = ibc,
   smmlv,
   exonerated,
   is2027Reform,
   diasCotizados,
+  diasParafiscales = diasCotizados,
 }) {
   const eps = 1e-6;
 
@@ -25,8 +27,8 @@ function calculateEmployerExonerableContributions({
         exonerationMode: 'none',
         employerExcessIbc: 0,
         saludEmpleador: ibc * EMPLOYER_STANDARD_RATES.salud,
-        sena: ibc * EMPLOYER_STANDARD_RATES.sena,
-        icbf: ibc * EMPLOYER_STANDARD_RATES.icbf,
+        sena: parafiscalesIbc * EMPLOYER_STANDARD_RATES.sena,
+        icbf: parafiscalesIbc * EMPLOYER_STANDARD_RATES.icbf,
       };
     }
 
@@ -43,13 +45,16 @@ function calculateEmployerExonerableContributions({
 
     const thresholdPeriod = diasCotizados > 0 ? ((3 * smmlv) / 30) * diasCotizados : 0;
     const employerExcessIbc = Math.max(0, ibc - thresholdPeriod);
+    const thresholdParaPeriod =
+      diasParafiscales > 0 ? ((3 * smmlv) / 30) * diasParafiscales : 0;
+    const parafiscalExcessIbc = Math.max(0, parafiscalesIbc - thresholdParaPeriod);
     return {
       appliesExoneration: false,
       exonerationMode: 'marginal_2027',
       employerExcessIbc,
       saludEmpleador: employerExcessIbc * EMPLOYER_2027_MARGINAL_RATES.salud,
-      sena: employerExcessIbc * EMPLOYER_2027_MARGINAL_RATES.sena,
-      icbf: employerExcessIbc * EMPLOYER_2027_MARGINAL_RATES.icbf,
+      sena: parafiscalExcessIbc * EMPLOYER_2027_MARGINAL_RATES.sena,
+      icbf: parafiscalExcessIbc * EMPLOYER_2027_MARGINAL_RATES.icbf,
     };
   }
 
@@ -59,8 +64,8 @@ function calculateEmployerExonerableContributions({
     exonerationMode: appliesExoneration ? 'full' : 'none',
     employerExcessIbc: 0,
     saludEmpleador: appliesExoneration ? 0 : ibc * EMPLOYER_STANDARD_RATES.salud,
-    sena: appliesExoneration ? 0 : ibc * EMPLOYER_STANDARD_RATES.sena,
-    icbf: appliesExoneration ? 0 : ibc * EMPLOYER_STANDARD_RATES.icbf,
+    sena: appliesExoneration ? 0 : parafiscalesIbc * EMPLOYER_STANDARD_RATES.sena,
+    icbf: appliesExoneration ? 0 : parafiscalesIbc * EMPLOYER_STANDARD_RATES.icbf,
   };
 }
 
@@ -77,20 +82,43 @@ export function calculateBenefitsAndEmployerCost(
   const monthlyIbc = payroll.monthlyEquivalentIbc || 0;
   const is2027Reform = Boolean(payroll.is2027HealthReform);
 
-  // Prestaciones sociales (CST Arts. 192, 249, 306)
-  // Vacaciones excluyen horas extras, dominicales/festivos y auxilio de transporte (CST Art. 192)
+  const nov = payroll.novedades || {};
+  const diasIncapEps = Math.max(0, Math.floor(Number(nov.incapacidadEps) || 0));
+  const diasIncapArl = Math.max(0, Math.floor(Number(nov.incapacidadArl) || 0));
+  const diasVacaciones = Math.max(0, Math.floor(Number(nov.vacaciones) || 0));
+  const pagoIncapEps = Math.max(0, payroll.pagoIncapEps || 0);
+  const pagoIncapArl = Math.max(0, payroll.pagoIncapArl || 0);
+  const pagoVacaciones = Math.max(0, payroll.pagoVacaciones || 0);
+  const salaryDay = Math.max(0, payroll.salaryDay || 0);
+
+  // Prestaciones sociales (CST Arts. 51, 186, 192, 249, 306)
+  // La incapacidad no suspende el contrato: prima, cesantías y vacaciones se causan sobre el salario ordinario, no sobre el 66,67% ni $0.
+  // Vacaciones excluyen horas extras, dominicales/festivos y auxilio de transporte (CST Art. 192).
+  const ajusteSalarialIncapacidad =
+    diasIncapEps > 0 ? Math.max(0, salaryDay * diasIncapEps - pagoIncapEps) : 0;
+  const basePrestaciones = totalDevengado + ajusteSalarialIncapacidad;
   const baseVacaciones = Math.max(
     0,
     (payroll.pagoDias || 0) +
       (payroll.pagoDescansoDominical || 0) +
-      (payroll.pagoVacaciones || 0) +
+      pagoVacaciones +
+      salaryDay * (diasIncapEps + diasIncapArl) +
       (payroll.pagoPorTipoHora?.recargo_nocturno || 0)
   );
-  const prima = totalDevengado / 12;
-  const cesantias = totalDevengado / 12;
+  const prima = basePrestaciones / 12;
+  const cesantias = basePrestaciones / 12;
   const interesesCesantias = cesantias * 0.12;
   const vacaciones = baseVacaciones / 24;
   const totalPrestaciones = prima + cesantias + interesesCesantias + vacaciones;
+
+  // Reembolso de incapacidades (Decreto 2943 de 2013 y Ley 776 de 2002 Art. 3):
+  // Empleador asume días 1–2 de EPS; EPS reembolsa desde el día 3 y ARL asume 100% de incapacidad laboral.
+  const diasEpsReembolsables = Math.max(0, diasIncapEps - 2);
+  const reembolsoEps =
+    diasIncapEps > 0 ? (pagoIncapEps / diasIncapEps) * diasEpsReembolsables : 0;
+  const reembolsoArl = pagoIncapArl;
+  const reembolsoIncapacidades = reembolsoEps + reembolsoArl;
+  const devengadoCargoEmpleador = Math.max(0, totalDevengado - reembolsoIncapacidades);
 
   if (payroll.contractType === 'por_dias') {
     const ratio = Number.isFinite(payroll.periodPilaRatio) ? payroll.periodPilaRatio : 1;
@@ -100,6 +128,10 @@ export function calculateBenefitsAndEmployerCost(
       return {
         arlRiskClass: safeRisk,
         arlRate,
+        arlIbc: 0,
+        parafiscalesIbc: 0,
+        reembolsoIncapacidades: 0,
+        devengadoCargoEmpleador: totalDevengado,
         appliesExoneration: true,
         exonerationMode: 'cotizante51',
         exonerationThresholdSmmlv: is2027Reform ? 3 : 10,
@@ -144,6 +176,10 @@ export function calculateBenefitsAndEmployerCost(
       return {
         arlRiskClass: safeRisk,
         arlRate,
+        arlIbc: monthlyPila.arlIbc * ratio,
+        parafiscalesIbc: monthlyPila.ibc * ratio,
+        reembolsoIncapacidades: 0,
+        devengadoCargoEmpleador: totalDevengado,
         appliesExoneration: true,
         exonerationMode: 'cotizante51',
         exonerationThresholdSmmlv: is2027Reform ? 3 : 10,
@@ -200,10 +236,12 @@ export function calculateBenefitsAndEmployerCost(
     } = calculateEmployerExonerableContributions({
       ibc: monthlyPila.ibc,
       monthlyIbc: monthlyPila.ibc,
+      parafiscalesIbc: monthlyPila.ibc,
       smmlv,
       exonerated,
       is2027Reform,
       diasCotizados: 30,
+      diasParafiscales: 30,
     });
     const mPension = monthlyPila.ibc * EMPLOYER_FIXED_RATES.pension;
     const mArl = monthlyPila.arlIbc * arlRate;
@@ -214,6 +252,10 @@ export function calculateBenefitsAndEmployerCost(
     return {
       arlRiskClass: safeRisk,
       arlRate,
+      arlIbc: monthlyPila.arlIbc * ratio,
+      parafiscalesIbc: monthlyPila.ibc * ratio,
+      reembolsoIncapacidades: 0,
+      devengadoCargoEmpleador: totalDevengado,
       appliesExoneration,
       exonerationMode,
       exonerationThresholdSmmlv: is2027Reform ? 3 : 10,
@@ -260,6 +302,48 @@ export function calculateBenefitsAndEmployerCost(
   }
 
   const diasCotizados = payroll.diasCotizados ?? payroll.diasPeriodo ?? payroll.diasQuincena ?? 30;
+  const rawBaseSalarial =
+    payroll.baseSalarial !== undefined ? Math.max(0, payroll.baseSalarial) : ibc;
+  const hasIncapacidad =
+    diasIncapEps > 0 || diasIncapArl > 0 || pagoIncapEps > 0 || pagoIncapArl > 0;
+  const hasVacaciones = diasVacaciones > 0 || pagoVacaciones > 0;
+
+  // Parafiscales (CCF, SENA, ICBF): incluyen vacaciones (Ley 21/1982 Art. 17) pero excluyen incapacidades
+  const diasParafiscales = hasIncapacidad
+    ? Math.max(0, diasCotizados - diasIncapEps - diasIncapArl)
+    : diasCotizados;
+  let parafiscalesIbc = ibc;
+  if (hasIncapacidad) {
+    if (diasParafiscales <= 0) {
+      parafiscalesIbc = 0;
+    } else {
+      const rawParaBase = Math.max(0, rawBaseSalarial - pagoIncapEps - pagoIncapArl);
+      const minParaIbc = rawParaBase > 0 ? (smmlv / 30) * diasParafiscales : 0;
+      const maxParaIbc = ((25 * smmlv) / 30) * diasParafiscales;
+      parafiscalesIbc = Math.min(maxParaIbc, Math.max(rawParaBase, minParaIbc));
+    }
+  }
+
+  // ARL: no se cotiza sobre días de incapacidad ni sobre días de vacaciones (Decreto 1072/2015)
+  const diasActivosArl =
+    hasIncapacidad || hasVacaciones
+      ? Math.max(0, diasCotizados - diasIncapEps - diasIncapArl - diasVacaciones)
+      : diasCotizados;
+  let arlIbc = ibc;
+  if (hasIncapacidad || hasVacaciones) {
+    if (diasActivosArl <= 0) {
+      arlIbc = 0;
+    } else {
+      const rawArlBase = Math.max(
+        0,
+        rawBaseSalarial - pagoIncapEps - pagoIncapArl - pagoVacaciones
+      );
+      const minArlIbc = rawArlBase > 0 ? (smmlv / 30) * diasActivosArl : 0;
+      const maxArlIbc = ((25 * smmlv) / 30) * diasActivosArl;
+      arlIbc = Math.min(maxArlIbc, Math.max(rawArlBase, minArlIbc));
+    }
+  }
+
   const {
     appliesExoneration,
     exonerationMode,
@@ -270,22 +354,28 @@ export function calculateBenefitsAndEmployerCost(
   } = calculateEmployerExonerableContributions({
     ibc,
     monthlyIbc,
+    parafiscalesIbc,
     smmlv,
     exonerated,
     is2027Reform,
     diasCotizados,
+    diasParafiscales,
   });
 
   const pensionEmpleador = ibc * EMPLOYER_FIXED_RATES.pension;
-  const arl = ibc * arlRate;
-  const caja = ibc * EMPLOYER_FIXED_RATES.caja;
+  const arl = arlIbc * arlRate;
+  const caja = parafiscalesIbc * EMPLOYER_FIXED_RATES.caja;
   const totalAportesEmpleador = saludEmpleador + pensionEmpleador + arl + caja + sena + icbf;
 
-  const costoTotalEmpresa = totalDevengado + totalAportesEmpleador + totalPrestaciones;
+  const costoTotalEmpresa = devengadoCargoEmpleador + totalAportesEmpleador + totalPrestaciones;
 
   return {
     arlRiskClass: safeRisk,
     arlRate,
+    arlIbc,
+    parafiscalesIbc,
+    reembolsoIncapacidades,
+    devengadoCargoEmpleador,
     appliesExoneration,
     exonerationMode,
     exonerationThresholdSmmlv: is2027Reform ? 3 : 10,

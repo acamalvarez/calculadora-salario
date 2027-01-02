@@ -57,6 +57,7 @@ export default function SalaryConfig({
   monthlyWorkedDaysOverride = '',
   salaryMonth,
   auxilioTransporte,
+  forceExtralegalAuxilio = false,
   startDate,
   onContractTypeChange,
   onDailySalaryChange,
@@ -66,6 +67,7 @@ export default function SalaryConfig({
   onPeriodTypeChange,
   onSalaryChange,
   onAuxilioChange,
+  onForceExtralegalAuxilioChange,
   onStartDateChange,
   onApplySmmlv,
   onQuickPeriod,
@@ -193,7 +195,7 @@ export default function SalaryConfig({
               name="auxilioTransporte"
               label="Auxilio de transporte mensual (COP)"
               labelEnd={
-                auxilioDailyEstimate > 0 ? (
+                auxilioDailyEstimate > 0 && !payroll.auxilioAutoDropped ? (
                   <span className="text-[11px] font-medium text-slate-500 tabular-nums whitespace-nowrap">
                     ≈ {formatCOP(auxilioDailyEstimate)}/día
                   </span>
@@ -226,7 +228,7 @@ export default function SalaryConfig({
             </div>
           )}
 
-          {parsedAuxilio > 0 && (
+          {parsedAuxilio > 0 && !payroll.exceedsTwoSmmlv && (
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
               <span>
                 El auxilio se paga solo por los días efectivamente laborados (Decreto 1258 de 1959).
@@ -337,17 +339,55 @@ export default function SalaryConfig({
       )}
 
       {payroll.exceedsTwoSmmlv && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          <p>
-            Nota: El auxilio de transporte legal aplica para salarios hasta 2 SMMLV ({formatCOP(2 * payroll.smmlv)} en {payroll.legalValuesYear}).
-          </p>
-          <button
-            type="button"
-            onClick={() => onAuxilioChange('0')}
-            className="shrink-0 font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200/80 border border-amber-300/80 rounded-md px-2.5 py-1 transition-colors cursor-pointer"
-          >
-            Cambiar a $0
-          </button>
+        <div
+          role="status"
+          id="auxilio-two-smmlv-banner"
+          className={`mt-3 flex flex-wrap items-center justify-between gap-2 text-xs rounded-lg px-3 py-2 border ${
+            payroll.forceExtralegalAuxilio ?? forceExtralegalAuxilio
+              ? 'text-sky-900 bg-sky-50 border-sky-200'
+              : 'text-amber-800 bg-amber-50 border-amber-200'
+          }`}
+        >
+          {payroll.forceExtralegalAuxilio ?? forceExtralegalAuxilio ? (
+            <>
+              <p>
+                Incluyendo auxilio extralegal ({formatCOP(parsedAuxilio)}/mes) pese a superar 2 SMMLV ({formatCOP(2 * payroll.smmlv)} en {payroll.legalValuesYear}).
+              </p>
+              <button
+                type="button"
+                id="btn-apply-legal-auxilio-cap"
+                onClick={() => onForceExtralegalAuxilioChange?.(false)}
+                className="shrink-0 font-semibold text-sky-900 bg-white hover:bg-sky-100 border border-sky-300/80 rounded-md px-2.5 py-1 transition-colors cursor-pointer"
+              >
+                Aplicar tope legal ($0)
+              </button>
+            </>
+          ) : (
+            <>
+              <p>
+                Auxilio aplicado en $0: supera el tope legal de 2 SMMLV ({formatCOP(2 * payroll.smmlv)} en {payroll.legalValuesYear}).
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                {onForceExtralegalAuxilioChange && (
+                  <button
+                    type="button"
+                    id="btn-keep-extralegal-auxilio"
+                    onClick={() => onForceExtralegalAuxilioChange(true)}
+                    className="font-semibold text-amber-900 bg-white hover:bg-amber-100 border border-amber-300/80 rounded-md px-2.5 py-1 transition-colors cursor-pointer"
+                  >
+                    Incluir extralegal
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onAuxilioChange('0')}
+                  className="font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200/80 border border-amber-300/80 rounded-md px-2.5 py-1 transition-colors cursor-pointer"
+                >
+                  Limpiar campo
+                </button>
+              </div>
+            </>
+          )}
         </div>
       )}
 

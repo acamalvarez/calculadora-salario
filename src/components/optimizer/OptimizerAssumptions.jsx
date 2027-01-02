@@ -11,8 +11,10 @@ import EmployerControls from '../ui/EmployerControls.jsx';
 export default function OptimizerAssumptions({
   salaryMonth,
   auxilioTransporte,
+  forceExtralegalAuxilio = false,
   onSalaryChange,
   onAuxilioChange,
+  onForceExtralegalAuxilioChange,
   numericSalary,
   smmlvRatio,
   yearMonth,
@@ -35,6 +37,9 @@ export default function OptimizerAssumptions({
   simA,
   onOpenGuide,
 }) {
+  const numericAuxilio = parseFloat(auxilioTransporte) || 0;
+  const exceedsTwoSmmlv = numericAuxilio > 0 && numericSalary > 2 * monthLegal.smmlv;
+
   return (
     <section
       aria-labelledby="optimizer-assumptions-heading"
@@ -159,6 +164,57 @@ export default function OptimizerAssumptions({
           </div>
         </div>
       </div>
+
+      {exceedsTwoSmmlv && (
+        <div
+          role="status"
+          id="opt-auxilio-two-smmlv-banner"
+          className={`flex flex-wrap items-center justify-between gap-2 text-xs rounded-lg px-3 py-2 border ${
+            forceExtralegalAuxilio
+              ? 'text-sky-900 bg-sky-50 border-sky-200'
+              : 'text-amber-800 bg-amber-50 border-amber-200'
+          }`}
+        >
+          {forceExtralegalAuxilio ? (
+            <>
+              <p>
+                Incluyendo auxilio extralegal ({formatCOP(numericAuxilio)}/mes) pese a superar 2 SMMLV ({formatCOP(2 * monthLegal.smmlv)} en {monthLegal.year}).
+              </p>
+              <button
+                type="button"
+                onClick={() => onForceExtralegalAuxilioChange?.(false)}
+                className="shrink-0 font-semibold text-sky-900 bg-white hover:bg-sky-100 border border-sky-300/80 rounded-md px-2.5 py-1 transition-colors cursor-pointer"
+              >
+                Aplicar tope legal ($0)
+              </button>
+            </>
+          ) : (
+            <>
+              <p>
+                Auxilio aplicado en $0: supera el tope legal de 2 SMMLV ({formatCOP(2 * monthLegal.smmlv)} en {monthLegal.year}).
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                {onForceExtralegalAuxilioChange && (
+                  <button
+                    type="button"
+                    onClick={() => onForceExtralegalAuxilioChange(true)}
+                    className="font-semibold text-amber-900 bg-white hover:bg-amber-100 border border-amber-300/80 rounded-md px-2.5 py-1 transition-colors cursor-pointer"
+                  >
+                    Incluir extralegal
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onAuxilioChange('0')}
+                  className="font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200/80 border border-amber-300/80 rounded-md px-2.5 py-1 transition-colors cursor-pointer"
+                >
+                  Limpiar campo
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         <div className="flex flex-wrap items-center gap-1.5">

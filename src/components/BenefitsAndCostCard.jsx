@@ -168,12 +168,27 @@ export default function BenefitsAndCostCard({
             <div className="flex justify-between py-1.5">
               <dt className="text-slate-600">
                 ARL ({formatPercent(summary.arlRate, 3)}
-                {isCotizante51 ? ' s/ 1 SMMLV' : ''})
+                {isCotizante51
+                  ? ' s/ 1 SMMLV'
+                  : !isPartTime &&
+                      summary.arlIbc !== undefined &&
+                      Math.round(summary.arlIbc) !== Math.round(payroll.ibc)
+                    ? ' · sin vac./incap.'
+                    : ''}
+                )
               </dt>
               <dd className="font-medium text-slate-900">{formatCOP(summary.aportesEmpleador.arl)}</dd>
             </div>
             <div className="flex justify-between py-1.5">
-              <dt className="text-slate-600">Caja de compensación (4%)</dt>
+              <dt className="text-slate-600">
+                Caja de compensación (4%
+                {!isPartTime &&
+                summary.parafiscalesIbc !== undefined &&
+                Math.round(summary.parafiscalesIbc) !== Math.round(payroll.ibc)
+                  ? ' · sin incap.'
+                  : ''}
+                )
+              </dt>
               <dd className="font-medium text-slate-900">{formatCOP(summary.aportesEmpleador.caja)}</dd>
             </div>
             {isCotizante51 ? (
@@ -215,6 +230,15 @@ export default function BenefitsAndCostCard({
             </div>
           </dl>
         </div>
+
+        {summary.reembolsoIncapacidades > 0 && (
+          <div className="flex items-center justify-between rounded-xl bg-emerald-50 border border-emerald-200/80 px-3.5 py-2 text-emerald-950 tabular-nums">
+            <span className="font-medium">
+              Reembolso EPS (día 3+) / ARL por incapacidades
+            </span>
+            <span className="font-bold">-{formatCOP(summary.reembolsoIncapacidades)}</span>
+          </div>
+        )}
 
         <div className="flex items-center justify-between rounded-xl bg-slate-900 text-white px-3.5 py-2.5">
           <span className="font-semibold">Costo total empresa ({periodMeta.provisionScope})</span>

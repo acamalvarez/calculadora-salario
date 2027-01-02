@@ -116,8 +116,7 @@ function accumulateWorkedHours(
 
     const weeklyMaxSlots = getHorasSemanales(parsedDate) * 2;
     const usedThisWeek = weeklyOrdinarySlotsUsed.get(weekKey) || 0;
-    const remainingWeeklyOrdinarySlots =
-      flexibleSchedule || isPartTime ? Math.max(0, weeklyMaxSlots - usedThisWeek) : Infinity;
+    const remainingWeeklyOrdinarySlots = Math.max(0, weeklyMaxSlots - usedThisWeek);
 
     const classified = classifySlots(workedSlots, {
       workWeekDays: isPartTime ? 5 : workWeekDays,
@@ -370,14 +369,15 @@ function evaluateNovedades(rawNovedades, diasPeriodo, salaryDay, safeSalary, smm
 }
 
 function calculateEmployeeDeductions(baseSalarial, diasPeriodo, diasAusencia, smmlv, referenceDate) {
-  // Tope IBC 25 SMMLV (Ley 797 de 2003 Art. 5) y Fondo de Solidaridad Pensional (>= 4 SMMLV)
+  // Piso IBC 1 SMMLV proporcional (Ley 100 de 1993 Art. 18), tope IBC 25 SMMLV (Ley 797 de 2003 Art. 5) y FSP (>= 4 SMMLV)
   const diasCotizados = Math.max(0, diasPeriodo - diasAusencia);
+  const safeBase = Math.max(0, baseSalarial);
+  const minIbcPeriod = diasCotizados > 0 && safeBase > 0 ? (smmlv / 30) * diasCotizados : 0;
   const maxIbcPeriod = diasCotizados > 0 ? ((25 * smmlv) / 30) * diasCotizados : 0;
-  const ibc =
-    maxIbcPeriod > 0
-      ? Math.min(Math.max(0, baseSalarial), maxIbcPeriod)
-      : Math.max(0, baseSalarial);
-  const ibcCapped = maxIbcPeriod > 0 && baseSalarial > maxIbcPeriod;
+  const flooredBase = minIbcPeriod > 0 ? Math.max(safeBase, minIbcPeriod) : safeBase;
+  const ibc = maxIbcPeriod > 0 ? Math.min(flooredBase, maxIbcPeriod) : flooredBase;
+  const ibcFloored = minIbcPeriod > 0 && safeBase + 1e-6 < minIbcPeriod;
+  const ibcCapped = maxIbcPeriod > 0 && safeBase - 1e-6 > maxIbcPeriod;
   const monthlyEquivalentIbc = diasCotizados > 0 ? (ibc / diasCotizados) * 30 : 0;
   const is2027HealthReform = is2027HealthReformActive(referenceDate);
   const saludRate = getEmployeeHealthRate(monthlyEquivalentIbc, smmlv, referenceDate);
@@ -391,6 +391,7 @@ function calculateEmployeeDeductions(baseSalarial, diasPeriodo, diasAusencia, sm
   return {
     diasCotizados,
     ibc,
+    ibcFloored,
     ibcCapped,
     monthlyEquivalentIbc,
     is2027HealthReform,
@@ -424,6 +425,7 @@ function calculateEmployeeDeductions(baseSalarial, diasPeriodo, diasAusencia, sm
  * @param {boolean} [params.flexibleSchedule]
  * @param {number} [params.mandatoryRestDayOfWeek]
  * @param {Partial<import('../types.js').Novedades>} [params.novedades]
+ * @param {boolean} [params.forceExtralegalAuxilio]
  * @returns {import('../types.js').PayrollResult}
  */
 export function calculatePayroll({
@@ -446,6 +448,7 @@ export function calculatePayroll({
   flexibleSchedule = false,
   mandatoryRestDayOfWeek = 0,
   novedades = {},
+  forceExtralegalAuxilio = false,
 }) {
   const safePeriodType = normalizePeriodType(periodType);
   const safeInputMode = normalizeInputMode(inputMode);
@@ -454,6 +457,7 @@ export function calculatePayroll({
   const periodMeta = PERIOD_META[safePeriodType];
   const safeSalary = Number.isFinite(salaryMonth) && salaryMonth > 0 ? salaryMonth : 0;
   const safeAuxilio = Number.isFinite(auxilioTransporteMonth) && auxilioTransporteMonth > 0 ? auxilioTransporteMonth : 0;
+  const safeForceExtralegalAuxilio = Boolean(forceExtralegalAuxilio);
   const safeWorkWeekDays = workWeekDays === 5 ? 5 : 6;
   const safeFlexible = safeWorkWeekDays === 5 && Boolean(flexibleSchedule);
   const safeRestDay = normalizeRestDayOfWeek(mandatoryRestDayOfWeek);
@@ -493,20 +497,24 @@ export function calculatePayroll({
   const ordinaryHoursPerDay = isPartTime
     ? 8
     : getHorasOrdinariasDia(referenceDate, safeWorkWeekDays, safeFlexible);
-  const auxilioTransporteDia = safeAuxilio / 30;
   const minDailyLegal = smmlv / 30;
 
   const hasMidPeriodRuleChange =
     safeInputMode === 'totals' &&
     Boolean(endDateObj) &&
     (getHorasMensuales(referenceDate) !== getHorasMensuales(endDateObj) ||
-      getRecargoDominical(referenceDate) !== getRecargoDominical(endDateObj));
+      getRecargoDominical(referenceDate) !== getRecargoDominical(endDateObj) ||
+      getNightStartHour(referenceDate) !== getNightStartHour(endDateObj));
 
   if (isPartTime) {
     const safeDailySalary =
       Number.isFinite(dailySalary) && dailySalary > 0 ? dailySalary : 0;
     const belowMinDailyWage = safeDailySalary > 0 && safeDailySalary < minDailyLegal - 1;
     const effectiveMonthlySalary = safeDailySalary * 30;
+    const exceedsTwoSmmlv = safeAuxilio > 0 && effectiveMonthlySalary > 2 * smmlv;
+    const auxilioAutoDropped = exceedsTwoSmmlv && !safeForceExtralegalAuxilio;
+    const effectiveAuxilioMonth = auxilioAutoDropped ? 0 : safeAuxilio;
+    const auxilioTransporteDia = effectiveAuxilioMonth / 30;
     const salaryDay = safeDailySalary;
     const salaryHour = effectiveMonthlySalary / horasMensuales;
 
@@ -531,7 +539,15 @@ export function calculatePayroll({
         ? Math.max(0, Math.min(diasPeriodo, Math.floor(Number(manualWorkedDays) || 0)))
         : hoursSummary.workedDaysCount;
 
-    let ordinaryWorkedDaysInPeriod = workedDaysInPeriod;
+    const maxOrdinaryByPeriod =
+      safePeriodType === 'semanal'
+        ? 6
+        : safePeriodType === 'decadal'
+          ? 9
+          : safePeriodType === 'quincenal'
+            ? 13
+            : 26;
+    let ordinaryWorkedDaysInPeriod = Math.min(maxOrdinaryByPeriod, workedDaysInPeriod);
     if (safeInputMode !== 'totals') {
       let cappedOrdinary = 0;
       for (const count of hoursSummary.weeklyOrdinaryDays.values()) {
@@ -715,6 +731,7 @@ export function calculatePayroll({
       compensatorioError: null,
       baseSalarial,
       ibc,
+      ibcFloored: ibcFlooredToSmmlv,
       ibcCapped,
       monthlyEquivalentIbc: monthlyIbc,
       totalDevengado,
@@ -733,7 +750,9 @@ export function calculatePayroll({
       is2027HealthReform,
       belowMinMonthlyWage: false,
       crossesYearBoundary,
-      exceedsTwoSmmlv: safeAuxilio > 0 && effectiveMonthlySalary > 2 * smmlv,
+      exceedsTwoSmmlv,
+      forceExtralegalAuxilio: safeForceExtralegalAuxilio,
+      auxilioAutoDropped,
       overtimeDailyExceeded: hoursSummary.overtimeDailyExceeded,
       overtimeWeeklyExceeded: hoursSummary.overtimeWeeklyExceeded,
       overtimePeriodExceeded: hoursSummary.overtimePeriodExceeded,
@@ -747,6 +766,10 @@ export function calculatePayroll({
     };
   }
 
+  const exceedsTwoSmmlv = safeAuxilio > 0 && safeSalary > 2 * smmlv;
+  const auxilioAutoDropped = exceedsTwoSmmlv && !safeForceExtralegalAuxilio;
+  const effectiveAuxilioMonth = auxilioAutoDropped ? 0 : safeAuxilio;
+  const auxilioTransporteDia = effectiveAuxilioMonth / 30;
   const salaryDay = safeSalary / 30;
   const salaryHour = safeSalary / horasMensuales;
 
@@ -837,6 +860,7 @@ export function calculatePayroll({
     valorHorasCompensatorio: compResult.valorHorasCompensatorio,
     baseSalarial,
     ibc: deductions.ibc,
+    ibcFloored: deductions.ibcFloored,
     ibcCapped: deductions.ibcCapped,
     monthlyEquivalentIbc: deductions.monthlyEquivalentIbc,
     totalDevengado,
@@ -855,7 +879,9 @@ export function calculatePayroll({
     is2027HealthReform: deductions.is2027HealthReform,
     belowMinMonthlyWage,
     crossesYearBoundary,
-    exceedsTwoSmmlv: safeAuxilio > 0 && safeSalary > 2 * smmlv,
+    exceedsTwoSmmlv,
+    forceExtralegalAuxilio: safeForceExtralegalAuxilio,
+    auxilioAutoDropped,
     compensatorioError: compResult.compensatorioError,
     overtimeDailyExceeded: hoursSummary.overtimeDailyExceeded,
     overtimeWeeklyExceeded: hoursSummary.overtimeWeeklyExceeded,

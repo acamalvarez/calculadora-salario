@@ -94,6 +94,7 @@ export const COMPARISON_INSIGHT_RULES = [
  * @param {string} params.yearMonth
  * @param {number} params.salaryMonth
  * @param {number} params.auxilioTransporteMonth
+ * @param {boolean} [params.forceExtralegalAuxilio]
  * @param {string | import('../types.js').ScenarioConfig} params.scenario
  * @param {Object | null} [params.currentContext]
  * @param {number} [params.arlRiskClass]
@@ -105,6 +106,7 @@ export function simulateMonthlyPattern({
   yearMonth,
   salaryMonth,
   auxilioTransporteMonth,
+  forceExtralegalAuxilio = false,
   scenario,
   currentContext = null,
   arlRiskClass = 1,
@@ -123,8 +125,11 @@ export function simulateMonthlyPattern({
   const payroll = calculatePayroll({
     salaryMonth,
     auxilioTransporteMonth,
+    forceExtralegalAuxilio,
     days: built.days,
     periodType: 'mensual',
+    compensatorio: built.compensatorio ?? 0,
+    compensatorioMode: built.compensatorioMode || 'habitual',
     workWeekDays: built.workWeekDays,
     flexibleSchedule: built.flexibleSchedule,
     mandatoryRestDayOfWeek: built.mandatoryRestDayOfWeek,
@@ -156,7 +161,7 @@ export function simulateMonthlyPattern({
   const effectiveHourlyCost = totalWorkedHours > 0 ? employerCostPerEmployee / totalWorkedHours : 0;
 
   const basicAndTransport = payroll.pagoDias + payroll.pagoDiasTransporte;
-  const surchargesAndOvertime = payroll.pagoHoras;
+  const surchargesAndOvertime = payroll.pagoHoras - (payroll.valorHorasCompensatorio || 0);
   const benefitsAndContributions = employer.aportesEmpleador.total + employer.prestaciones.total;
 
   return {

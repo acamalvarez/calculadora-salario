@@ -1,4 +1,5 @@
 import { convertInputDate, normalizeRestDayOfWeek } from '../payroll/calendar.js';
+import { calculatePayroll } from '../payroll/calculator.js';
 import {
   applyRotational2x2x2,
   buildInitialDays,
@@ -29,6 +30,58 @@ function resolveScenario(scenario) {
   return typeof scenario === 'string'
     ? createScenarioFromPattern(scenario)
     : scenario || createScenarioFromPattern('l_s_6x7');
+}
+
+function computeScenarioCompensatorio(
+  days,
+  periodType,
+  { workWeekDays, flexibleSchedule, mandatoryRestDayOfWeek, skipSaturdays },
+  compensatorioMode = 'habitual'
+) {
+  const safeMode = compensatorioMode === 'ocasional' ? 'ocasional' : 'habitual';
+  const nonHolidayWeekdayOffs = days.filter(
+    (d) => !d.worked && !d.isRestDay && !(skipSaturdays && d.isSaturday)
+  ).length;
+  if (nonHolidayWeekdayOffs <= 0) {
+    return { compensatorio: 0, compensatorioMode: safeMode };
+  }
+
+  const workedMandatoryRestDays = days.filter(
+    (d) => d.worked && d.isMandatoryRestDay && getNetWorkedHours(d) > 0
+  );
+  if (workedMandatoryRestDays.length <= 0) {
+    return { compensatorio: 0, compensatorioMode: safeMode };
+  }
+
+  const preview = calculatePayroll({
+    salaryMonth: 1_000_000,
+    auxilioTransporteMonth: 0,
+    days,
+    periodType,
+    workWeekDays,
+    flexibleSchedule,
+    mandatoryRestDayOfWeek,
+  });
+
+  if (preview.totalHorasDominicales <= 0) {
+    return { compensatorio: 0, compensatorioMode: safeMode };
+  }
+
+  const compensatedShifts = Math.min(workedMandatoryRestDays.length, nonHolidayWeekdayOffs);
+  let rawCompHours = 0;
+  for (let i = 0; i < compensatedShifts; i++) {
+    const dateKey = workedMandatoryRestDays[i].date;
+    const bd = preview.dayBreakdowns[dateKey]?.hoursByType;
+    if (bd) {
+      rawCompHours += (bd.dominical_diurna || 0) + (bd.dominical_nocturna || 0);
+    }
+  }
+
+  const compensatorio = roundToHalf(Math.min(rawCompHours, preview.totalHorasDominicales));
+  return {
+    compensatorio,
+    compensatorioMode: safeMode,
+  };
 }
 
 function buildDaysFromScenarioConfig(startDateStr, periodType, resolvedScenario) {
@@ -222,21 +275,64 @@ export function buildScenarioDays(yearMonth, scenario, currentContext = null) {
   const resolvedScenario = resolveScenario(scenario);
 
   if (resolvedScenario.patternId === 'current') {
-    return projectCurrentDaysToMonth(startDateStr, currentContext);
+    const current = projectCurrentDaysToMonth(startDateStr, currentContext);
+    const rawCurrentComp = Math.max(0, parseFloat(currentContext?.compensatorio) || 0);
+    const currentCompMode =
+      currentContext?.compensatorioMode === 'ocasional' ? 'ocasional' : 'habitual';
+
+    if (rawCurrentComp <= 0) {
+      return { ...current, compensatorio: 0, compensatorioMode: currentCompMode };
+    }
+
+    if (!current.projectedFromPeriod) {
+      const preview = calculatePayroll({
+        salaryMonth: 1_000_000,
+        auxilioTransporteMonth: 0,
+        days: current.days,
+        periodType: 'mensual',
+        workWeekDays: current.workWeekDays,
+        flexibleSchedule: current.flexibleSchedule,
+        mandatoryRestDayOfWeek: current.mandatoryRestDayOfWeek,
+      });
+      return {
+        ...current,
+        compensatorio: Math.min(rawCurrentComp, preview.totalHorasDominicales),
+        compensatorioMode: currentCompMode,
+      };
+    }
+
+    const projectedComp = computeScenarioCompensatorio(
+      current.days,
+      'mensual',
+      {
+        ...current,
+        skipSaturdays: Boolean(currentContext?.skipSaturdays),
+      },
+      currentCompMode
+    );
+    return {
+      ...current,
+      compensatorio: projectedComp.compensatorio,
+      compensatorioMode: projectedComp.compensatorioMode,
+    };
   }
 
   const built = buildDaysFromScenarioConfig(startDateStr, 'mensual', resolvedScenario);
+  const comp = computeScenarioCompensatorio(built.days, 'mensual', built);
   return {
     days: built.days,
     workWeekDays: built.workWeekDays,
     flexibleSchedule: built.flexibleSchedule,
     mandatoryRestDayOfWeek: built.mandatoryRestDayOfWeek,
     projectedFromPeriod: false,
+    compensatorio: comp.compensatorio,
+    compensatorioMode: comp.compensatorioMode,
   };
 }
 
 export function applyScenarioToPeriodDays(startDateStr, periodType, scenario) {
   const built = buildDaysFromScenarioConfig(startDateStr, periodType, resolveScenario(scenario));
+  const comp = computeScenarioCompensatorio(built.days, periodType, built);
   return {
     days: built.days,
     activePreset: built.isRotational ? 'rotational_2x2x2' : null,
@@ -244,5 +340,7 @@ export function applyScenarioToPeriodDays(startDateStr, periodType, scenario) {
     skipSaturdays: built.skipSaturdays,
     flexibleSchedule: built.flexibleSchedule,
     mandatoryRestDayOfWeek: built.mandatoryRestDayOfWeek,
+    compensatorio: comp.compensatorio,
+    compensatorioMode: comp.compensatorioMode,
   };
 }

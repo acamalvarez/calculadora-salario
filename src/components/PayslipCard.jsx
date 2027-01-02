@@ -275,6 +275,7 @@ export default function PayslipCard({
                 <span className="inline-flex items-center gap-1.5 flex-wrap">
                   <span>
                     Deducciones (IBC {formatCOP(payroll.ibc)}
+                    {payroll.ibcFloored && !isPartTime ? ' · piso 1 SMMLV' : ''}
                     {payroll.ibcCapped ? ' · tope 25 SMMLV' : ''}
                     {isPartTime && !isMonthly ? ' · retención proporcional' : ''})
                   </span>

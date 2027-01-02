@@ -278,6 +278,7 @@ export default function App() {
                 monthlyWorkedDaysOverride={calc.monthlyWorkedDaysOverride}
                 salaryMonth={calc.salaryMonth}
                 auxilioTransporte={calc.auxilioTransporte}
+                forceExtralegalAuxilio={calc.forceExtralegalAuxilio}
                 startDate={calc.startDate}
                 onContractTypeChange={calc.handleContractTypeChange}
                 onDailySalaryChange={calc.setDailySalary}
@@ -287,6 +288,7 @@ export default function App() {
                 onPeriodTypeChange={calc.handlePeriodTypeChange}
                 onSalaryChange={calc.setSalaryMonth}
                 onAuxilioChange={calc.setAuxilioTransporte}
+                onForceExtralegalAuxilioChange={calc.setForceExtralegalAuxilio}
                 onStartDateChange={calc.handleStartDateChange}
                 onApplySmmlv={calc.handleApplySmmlv}
                 onQuickPeriod={calc.handleQuickPeriod}
@@ -483,8 +485,10 @@ export default function App() {
           <ShiftOptimizer
             salaryMonth={calc.salaryMonth}
             auxilioTransporte={calc.auxilioTransporte}
+            forceExtralegalAuxilio={calc.forceExtralegalAuxilio}
             onSalaryChange={calc.setSalaryMonth}
             onAuxilioChange={calc.setAuxilioTransporte}
+            onForceExtralegalAuxilioChange={calc.setForceExtralegalAuxilio}
             startDate={calc.startDate}
             periodType={calc.periodType}
             days={calc.days}
@@ -492,6 +496,8 @@ export default function App() {
             skipSaturdays={calc.skipSaturdays}
             flexibleSchedule={calc.flexibleSchedule}
             mandatoryRestDayOfWeek={calc.mandatoryRestDayOfWeek}
+            compensatorio={calc.compensatorio}
+            compensatorioMode={calc.compensatorioMode}
             arlRiskClass={calc.arlRiskClass}
             onArlRiskClassChange={calc.setArlRiskClass}
             exonerated={calc.exonerated}

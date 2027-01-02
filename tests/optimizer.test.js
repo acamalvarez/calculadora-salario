@@ -135,12 +135,19 @@ test('What-If optimizer: agreeing Tuesday mandatory rest (Art. 179) removes Sund
   assert.equal(simSunRest.totalWorkedDays, simTueRest.totalWorkedDays);
   assert.equal(simSunRest.totalWorkedHours, simTueRest.totalWorkedHours);
   assert.ok(simSunRest.sundayHolidayHours >= 28, 'Should include 4 Sundays x 7h');
+  assert.equal(simSunRest.payroll.compensatorio, 28);
+  assert.equal(simSunRest.payroll.compensatorioMode, 'habitual');
+  assert.equal(
+    Math.round(simSunRest.basicAndTransport + simSunRest.surchargesAndOvertime),
+    Math.round(simSunRest.employeeGrossPay)
+  );
   assert.equal(simTueRest.sundayHolidayHours, 0);
   assert.equal(simTueRest.surchargesAndOvertime, 0);
 
   const cmp = compareMonthlyScenarios(simSunRest, simTueRest);
   assert.equal(cmp.cheaperScenario, 'B');
-  assert.ok(cmp.employerDiffMonth < -300000);
+  // 28h * (SMMLV_2026 / 210) * 0.90 habitual surcharge + employer contributions & prestaciones ≈ -$281,942
+  assert.ok(cmp.employerDiffMonth < -250000 && cmp.employerDiffMonth > -310000);
 });
 
 test('What-If optimizer: L-V Flexible 42 h (8.5h Mon-Thu + 8h Fri) generates zero overtime', () => {

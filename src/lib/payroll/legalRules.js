@@ -53,15 +53,15 @@ const RECARGO_DOMINICAL_SCHEDULE = [
   { from: '0000-01-01', rate: 0.75 },
 ];
 
-// Fondo de Solidaridad Pensional (Ley 100 de 1993 Art. 27 / Ley 797 de 2003 Art. 8)
+// Fondo de Solidaridad Pensional (Ley 100 de 1993 Art. 27 / Ley 797 de 2003 Art. 8 / Decreto 510 de 2003 Art. 5)
 const FSP_BRACKETS = [
-  { maxRatio: 4, rate: 0 },
-  { maxRatio: 16, rate: 0.01 },
-  { maxRatio: 17, rate: 0.012 },
-  { maxRatio: 18, rate: 0.014 },
-  { maxRatio: 19, rate: 0.016 },
-  { maxRatio: 20, rate: 0.018 },
-  { maxRatio: Infinity, rate: 0.02 },
+  { maxRatio: 4, inclusive: false, rate: 0 },
+  { maxRatio: 16, inclusive: false, rate: 0.01 },
+  { maxRatio: 17, inclusive: true, rate: 0.012 },
+  { maxRatio: 18, inclusive: true, rate: 0.014 },
+  { maxRatio: 19, inclusive: true, rate: 0.016 },
+  { maxRatio: 20, inclusive: true, rate: 0.018 },
+  { maxRatio: Infinity, inclusive: true, rate: 0.02 },
 ];
 
 // Cotización progresiva a salud del empleado dependiente desde 2027 (Ley de Rescate Económico Art. 25)
@@ -210,11 +210,14 @@ export function getCostHours(date) {
   };
 }
 
-// Fondo de Solidaridad Pensional (Ley 100 de 1993 Art. 27 / Ley 797 de 2003 Art. 8)
+// Fondo de Solidaridad Pensional (Ley 100 de 1993 Art. 27 / Ley 797 de 2003 Art. 8 / Decreto 510 de 2003 Art. 5)
 export function getFspRate(monthlyIbc, smmlv) {
   if (!Number.isFinite(monthlyIbc) || !Number.isFinite(smmlv) || smmlv <= 0) return 0;
   const ratio = monthlyIbc / smmlv;
-  const bracket = FSP_BRACKETS.find((entry) => ratio < entry.maxRatio);
+  const eps = 1e-9;
+  const bracket = FSP_BRACKETS.find((entry) =>
+    entry.inclusive ? ratio <= entry.maxRatio + eps : ratio < entry.maxRatio - eps
+  );
   return bracket ? bracket.rate : 0.02;
 }
 
